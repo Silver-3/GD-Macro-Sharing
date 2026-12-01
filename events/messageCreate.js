@@ -2,22 +2,27 @@ const Discord = require('discord.js');
 const Tesseract = require('tesseract.js');
 const https = require('https');
 
-const SCAM_DOMAINS  = ['kasowin.com', 'serowin.com', 'kasowin', 'serowin', 'civaplays.com', 'civaplays'];
-const SCAM_PHRASES  = [
+const SCAM_DOMAINS = ['kasowin.com', 'serowin.com', 'kasowin', 'serowin', 'civaplays.com', 'civaplays'];
+const SCAM_PHRASES = [
     'promo code', 'claim your reward', 'withdrawal success',
-    'crypto casino', 'was successfully', 'receive your',
-    'bonus immediately', 'enter the special', 'vyro project',
-    'activate code', 'rakeback', 'vip-club', 'casino', '$2,500 bonus',
-    'claim your reward', 'bonus instantly'
+'crypto casino', 'was successfully', 'receive your',
+'bonus immediately', 'enter the special', 'vyro project',
+'activate code', 'rakeback', 'vip-club', 'casino', '$2,500 bonus',
+'bonus instantly'
 ];
 
-const pendingScans = new Map();
+const SUPPORTED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
+const MIN_ATTACHMENTS = 2;
+const TIMEOUT_MS = 10 * 60 * 1000;
+
+const FLAG_WINDOW_MS = 60 * 1000;
+const cases = new Map();
 
 /**
  * @param {string} url
  * @returns {Promise<Buffer>}
  */
-async function fetchImageBuffer(url) {
+function fetchImageBuffer(url) {
     return new Promise((resolve, reject) => {
         https.get(url, (res) => {
             const chunks = [];
@@ -48,92 +53,80 @@ async function extractTextFromImage(url) {
  * @returns {Promise<{ detected: boolean, reason: string | null }>}
  */
 async function scanImagesForScam(message) {
-    const supportedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
-
-    const imageAttachments = [...message.attachments.values()].filter(a =>
-        supportedTypes.includes(a.contentType?.split(';')[0].trim())
+    const images = [...message.attachments.values()].filter(a =>
+    SUPPORTED_IMAGE_TYPES.includes(a.contentType?.split(';')[0].trim())
     );
 
-    if (!imageAttachments.length) return { detected: false, reason: null };
+    const texts = await Promise.all(images.map(a => extractTextFromImage(a.url)));
 
-    const results = await Promise.allSettled(
-        imageAttachments.map(a => extractTextFromImage(a.url))
-    );
+    for (const text of texts) {
+        if (!text) continue;
 
-    for (const result of results) {
-        if (result.status !== 'fulfilled' || !result.value) continue;
-
-        const text = result.value;
-
-        const matchedDomain = SCAM_DOMAINS.find(d => text.includes(d));
-        const matchedPhrase = SCAM_PHRASES.find(p => text.includes(p));
-
-        if (matchedDomain || matchedPhrase) {
-            return {
-                detected: true,
-                reason: `Matched: "${matchedDomain || matchedPhrase}"`
-            };
-        }
+        const match = SCAM_DOMAINS.find(d => text.includes(d)) || SCAM_PHRASES.find(p => text.includes(p));
+        if (match) return { detected: true, reason: `Matched: "${match}"` };
     }
 
     return { detected: false, reason: null };
 }
 
 /**
- * @param {Discord.Message} triggerMessage
- * @param {Discord.Message[]} messages
- * @param {string} reason
+ * @param {Discord.Message} message
+ */
+function buildLoggedContent(message) {
+    const attachmentNames = message.attachments.map(a => `📎 [Attachment: ${a.name}]`).join('\n');
+    const content = [message.content, attachmentNames].filter(Boolean).join('\n\n');
+    return content.length > 4096 ? content.substring(0, 4093) + '...' : content;
+}
+
+/**
+ * @param {ScamCase} scamCase
  * @param {Discord.Client} client
  */
-async function handleScamDetected(triggerMessage, messages, reason, client) {
-    const member = triggerMessage.member;
-    if (!member) return;
-    if (member.roles.cache.has(client.config.roles.img)) return;
+function updateLog(scamCase, client) {
+    scamCase.logChain = scamCase.logChain.then(async () => {
+        const { member, trigger, channels } = scamCase;
+        const plural = channels.size >= 2 ? 's' : '';
+        const payload = {
+            content: `Blocked scam message${plural} from <@${member.id}> across ${channels.size} channel${plural}`,
+            embeds: [
+                new Discord.EmbedBuilder()
+                .setAuthor({ name: member.user.username, iconURL: member.displayAvatarURL() })
+                .setDescription(buildLoggedContent(trigger))
+                .setFooter({ text: `Reason - ${scamCase.reason}` })
+            ]
+        };
 
-    try {
-        await member.timeout(10 * 60 * 1000, "Possible scam");
-    } catch (error) {
-        console.log(`[ERROR] Failed to time out member: ${error}`);
-    }
-
-    const channelsAffected = new Set();
-    for (const msg of messages) {
         try {
-            await msg.delete();
-            channelsAffected.add(msg.channel.id);
+            if (scamCase.logMessage) {
+                await scamCase.logMessage.edit(payload);
+            } else {
+                const channel = await trigger.guild.channels.fetch(client.config.channels.automod);
+                scamCase.logMessage = await channel.send(payload);
+            }
         } catch (error) {
-            console.log(`[ERROR] Failed to delete message ${msg.id}: ${error}`);
+            console.log(`[ERROR] Error in scam automod\n${error}`);
         }
-    }
+    });
+    return scamCase.logChain;
+}
 
-    let loggedContent = triggerMessage.content || "";
+/**
+ * @param {ScamCase} scamCase
+ * @param {Discord.Message[]} messages
+ * @param {Discord.Client} client
+ */
+async function removeMessages(scamCase, messages, client) {
+    const results = await Promise.allSettled(messages.map(m => m.delete()));
 
-    if (triggerMessage.attachments?.size > 0) {
-        const attachmentNames = triggerMessage.attachments.map(a => `📎 [Attachment: ${a.name}]`).join('\n');
-        loggedContent = loggedContent ? `${loggedContent}\n\n${attachmentNames}` : attachmentNames;
-    }
+    results.forEach((result, i) => {
+        if (result.status === 'fulfilled') {
+            scamCase.channels.add(messages[i].channel.id);
+        } else {
+            console.log(`[ERROR] Failed to delete message ${messages[i].id}: ${result.reason}`);
+        }
+    });
 
-    if (loggedContent.length > 4096) {
-        loggedContent = loggedContent.substring(0, 4093) + "...";
-    }
-
-    try {
-        const channel = await triggerMessage.guild.channels.fetch(client.config.channels.automod);
-        const automodEmbed = new Discord.EmbedBuilder()
-            .setAuthor({
-                name: member.user.username,
-                iconURL: member.displayAvatarURL()
-            })
-            .setDescription(loggedContent)
-            .setFooter({ text: `Reason - ${reason}` });
-
-        channel.send({
-            content: `Blocked scam message${channelsAffected.size >= 2 ? 's' : ''} from <@${member.id}> across ${channelsAffected.size} channel${channelsAffected.size >= 2 ? 's' : ''}`,
-            embeds: [automodEmbed]
-        });
-    } catch (error) {
-        console.log(`[ERROR] Error in scam automod\n${error}`);
-    }
+    await updateLog(scamCase, client);
 }
 
 /**
@@ -142,33 +135,54 @@ async function handleScamDetected(triggerMessage, messages, reason, client) {
  */
 async function handleScamCheck(message, client) {
     const member = message.member;
-    if (member?.roles.cache.has(client.config.roles.img)) return;
+    if (!member || member.roles.cache.has(client.config.roles.img)) return;
 
     const userId = message.author.id;
+    const existing = cases.get(userId);
 
-    let entry = pendingScans.get(userId);
-    if (!entry) {
-        entry = { messages: [], checking: false };
-        pendingScans.set(userId, entry);
+    if (existing) {
+        if (existing.status === 'scanning') {
+            existing.queue.push(message);
+        } else {
+            await removeMessages(existing, [message], client);
+        }
+        return;
     }
 
-    entry.messages.push(message);
-    if (entry.checking) return;
-
-    entry.checking = true;
+    const scamCase = {
+        status: 'scanning',
+        queue: [message],
+        trigger: message,
+        member,
+        reason: null,
+        channels: new Set(),
+        logMessage: null,
+        logChain: Promise.resolve()
+    };
+    cases.set(userId, scamCase);
 
     try {
         const scan = await scanImagesForScam(message);
-        const bufferedMessages = entry.messages;
-        
-        pendingScans.delete(userId);
 
-        if (scan.detected) {
-            await handleScamDetected(message, bufferedMessages, scan.reason, client);
+        if (!scan.detected) {
+            cases.delete(userId);
+            return;
         }
+
+        scamCase.status = 'flagged';
+        scamCase.reason = scan.reason;
+        setTimeout(() => cases.delete(userId), FLAG_WINDOW_MS);
+
+        try {
+            await member.timeout(TIMEOUT_MS, 'Possible scam');
+        } catch (error) {
+            console.log(`[ERROR] Failed to time out member: ${error}`);
+        }
+
+        await removeMessages(scamCase, scamCase.queue.splice(0), client);
     } catch (error) {
         console.log(`[ERROR] Scam image scan failed: ${error}`);
-        pendingScans.delete(userId);
+        cases.delete(userId);
     }
 }
 
@@ -182,10 +196,7 @@ module.exports = {
     run: async (message, client) => {
         if (!message.guild || message.author.bot) return;
 
-        const urlRegex = /(https?:\/\/[^\s]+)/g;
-        const links = message.content.match(urlRegex);
-
-        if (message.attachments?.size >= 2) {
+        if (message.attachments.size >= MIN_ATTACHMENTS) {
             try {
                 await handleScamCheck(message, client);
             } catch (error) {
@@ -220,7 +231,7 @@ module.exports = {
                     }
                 }
 
-                if (!message.deleted) await message.delete();
+                await message.delete().catch(() => {});
             } catch (error) {
                 console.error(`[ERROR] Global timeout failed: ${error}`);
             }
@@ -231,12 +242,12 @@ module.exports = {
 
         if (message.content.includes('eval')) {
             const codeButton = new Discord.ButtonBuilder()
-                .setCustomId('code_eval')
-                .setLabel('Submit Code')
-                .setStyle(Discord.ButtonStyle.Primary);
+            .setCustomId('code_eval')
+            .setLabel('Submit Code')
+            .setStyle(Discord.ButtonStyle.Primary);
 
             const codeActionRow = new Discord.ActionRowBuilder()
-                .addComponents(codeButton);
+            .addComponents(codeButton);
 
             message.delete();
             message.channel.send({ components: [codeActionRow] });
