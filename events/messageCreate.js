@@ -8,7 +8,7 @@ const SCAM_PHRASES = [
 'crypto casino', 'was successfully', 'receive your',
 'bonus immediately', 'enter the special', 'vyro project',
 'activate code', 'rakeback', 'vip-club', 'casino', '$2,500 bonus',
-'bonus instantly'
+'bonus instantly', 'herowin.com', 'cryptocurrency casino', 'Herowin'
 ];
 
 const SUPPORTED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
