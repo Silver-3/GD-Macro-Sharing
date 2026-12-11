@@ -2,13 +2,14 @@ const Discord = require('discord.js');
 const Tesseract = require('tesseract.js');
 const https = require('https');
 
+// keep these lowercase, the OCR text is lowercased before matching
 const SCAM_DOMAINS = ['kasowin.com', 'serowin.com', 'kasowin', 'serowin', 'civaplays.com', 'civaplays'];
 const SCAM_PHRASES = [
     'promo code', 'claim your reward', 'withdrawal success',
 'crypto casino', 'was successfully', 'receive your',
 'bonus immediately', 'enter the special', 'vyro project',
 'activate code', 'rakeback', 'vip-club', 'casino', '$2,500 bonus',
-'bonus instantly', 'herowin.com', 'cryptocurrency casino', 'Herowin'
+'bonus instantly', 'herowin.com', 'cryptocurrency casino', 'herowin'
 ];
 
 const SUPPORTED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
@@ -41,7 +42,10 @@ async function extractTextFromImage(url) {
     try {
         const buffer = await fetchImageBuffer(url);
         const { data: { text } } = await Tesseract.recognize(buffer, 'eng');
-        return text.toLowerCase();
+        // collapse line breaks so phrases split across lines still match
+        const clean = text.toLowerCase().replace(/\s+/g, ' ');
+        console.log(`[OCR] ${clean}`); // remove once you're done debugging
+        return clean;
     } catch (err) {
         console.log(`[ERROR] OCR failed: ${err}`);
         return '';
@@ -162,7 +166,13 @@ async function handleScamCheck(message, client) {
     cases.set(userId, scamCase);
 
     try {
-        const scan = await scanImagesForScam(message);
+        let scan = { detected: false, reason: null };
+
+        // also picks up messages queued while we're scanning
+        for (let i = 0; i < scamCase.queue.length && !scan.detected; i++) {
+            scan = await scanImagesForScam(scamCase.queue[i]);
+            if (scan.detected) scamCase.trigger = scamCase.queue[i];
+        }
 
         if (!scan.detected) {
             cases.delete(userId);
@@ -183,6 +193,31 @@ async function handleScamCheck(message, client) {
     } catch (error) {
         console.log(`[ERROR] Scam image scan failed: ${error}`);
         cases.delete(userId);
+    }
+}
+
+/**
+ * Deletes a member's recent messages in every text channel,
+ * voice channel chat and active thread.
+ * @param {Discord.Guild} guild
+ * @param {string} memberId
+ */
+async function purgeRecentMessages(guild, memberId) {
+    const channels = await guild.channels.fetch();
+    const { threads } = await guild.channels.fetchActiveThreads();
+
+    for (const channel of [...channels.values(), ...threads.values()]) {
+        if (!channel?.isTextBased()) continue; // voice chats count as text based
+
+        try {
+            const msgs = await channel.messages.fetch({ limit: 50 });
+            const toDelete = msgs.filter(m => m.author.id === memberId);
+
+            // true = skip messages older than 14 days instead of failing
+            if (toDelete.size > 0) await channel.bulkDelete(toDelete, true);
+        } catch (err) {
+            console.log(`[ERROR] Cleanup failed in #${channel.name}: ${err.message}`);
+        }
     }
 }
 
@@ -211,26 +246,10 @@ module.exports = {
                 const referencedMessage = await message.fetchReference();
                 const member = referencedMessage.member;
 
-                if (!member || !referencedMessage) return;
+                if (!member) return;
 
                 await member.timeout(60 * 60 * 1000, `Timeout by ${message.author.tag}`);
-
-                for (const channelId of client.config.channels.chats) {
-                    try {
-                        const channel = await message.guild.channels.fetch(channelId);
-                        if (!channel || !channel.isTextBased()) continue;
-
-                        const msgs = await channel.messages.fetch({ limit: 50 });
-                        const toDelete = msgs.filter(m => m.author.id === member.id);
-
-                        if (toDelete.size > 0) {
-                            await channel.bulkDelete(toDelete);
-                        }
-                    } catch (err) {
-                        continue;
-                    }
-                }
-
+                await purgeRecentMessages(message.guild, member.id);
                 await message.delete().catch(() => {});
             } catch (error) {
                 console.error(`[ERROR] Global timeout failed: ${error}`);
