@@ -61,6 +61,8 @@ async function scanImagesForScam(message) {
     SUPPORTED_IMAGE_TYPES.includes(a.contentType?.split(';')[0].trim())
     );
 
+    console.log(`[DEBUG] scanning ${images.length}/${message.attachments.size} images`);
+
     const texts = await Promise.all(images.map(a => extractTextFromImage(a.url)));
 
     for (const text of texts) {
@@ -139,7 +141,8 @@ async function removeMessages(scamCase, messages, client) {
  */
 async function handleScamCheck(message, client) {
     const member = message.member;
-    if (!member || member.roles.cache.has(client.config.roles.img)) return;
+    if (!member) return console.log('[DEBUG] skipped: no member');
+    if (member.roles.cache.has(client.config.roles.img)) return console.log('[DEBUG] skipped: has img role');
 
     const userId = message.author.id;
     const existing = cases.get(userId);
@@ -230,6 +233,10 @@ module.exports = {
      */
     run: async (message, client) => {
         if (!message.guild || message.author.bot) return;
+
+        if (message.attachments.size > 0) {
+            console.log(`[DEBUG] ${message.author.tag}: ${message.attachments.size} attachment(s), types: ${[...message.attachments.values()].map(a => a.contentType).join(', ')}`);
+        }
 
         if (message.attachments.size >= MIN_ATTACHMENTS) {
             try {
