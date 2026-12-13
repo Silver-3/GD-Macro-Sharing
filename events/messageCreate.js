@@ -6,10 +6,10 @@ const https = require('https');
 const SCAM_DOMAINS = ['kasowin.com', 'serowin.com', 'kasowin', 'serowin', 'civaplays.com', 'civaplays'];
 const SCAM_PHRASES = [
     'promo code', 'claim your reward', 'withdrawal success',
-'crypto casino', 'was successfully', 'receive your',
-'bonus immediately', 'enter the special', 'vyro project',
-'activate code', 'rakeback', 'vip-club', 'casino', '$2,500 bonus',
-'bonus instantly', 'herowin.com', 'cryptocurrency casino', 'herowin'
+    'crypto casino', 'was successfully', 'receive your',
+    'bonus immediately', 'enter the special', 'vyro project',
+    'activate code', 'rakeback', 'vip-club', 'casino', '$2,500 bonus',
+    'bonus instantly', 'herowin.com', 'cryptocurrency casino', 'herowin'
 ];
 
 const SUPPORTED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
@@ -58,7 +58,7 @@ async function extractTextFromImage(url) {
  */
 async function scanImagesForScam(message) {
     const images = [...message.attachments.values()].filter(a =>
-    SUPPORTED_IMAGE_TYPES.includes(a.contentType?.split(';')[0].trim())
+        SUPPORTED_IMAGE_TYPES.includes(a.contentType?.split(';')[0].trim())
     );
 
     console.log(`[DEBUG] scanning ${images.length}/${message.attachments.size} images`);
@@ -96,9 +96,9 @@ function updateLog(scamCase, client) {
             content: `Blocked scam message${plural} from <@${member.id}> across ${channels.size} channel${plural}`,
             embeds: [
                 new Discord.EmbedBuilder()
-                .setAuthor({ name: member.user.username, iconURL: member.displayAvatarURL() })
-                .setDescription(buildLoggedContent(trigger))
-                .setFooter({ text: `Reason - ${scamCase.reason}` })
+                    .setAuthor({ name: member.user.username, iconURL: member.displayAvatarURL() })
+                    .setDescription(buildLoggedContent(trigger))
+                    .setFooter({ text: `Reason - ${scamCase.reason}` })
             ]
         };
 
@@ -224,9 +224,34 @@ async function purgeRecentMessages(guild, memberId) {
     }
 }
 
+// remembers which message + attachment combos were already scanned,
+// so repeated edit events don't re-run OCR on the same images
+const scanned = new Set();
+
+/**
+ * Used by both messageCreate and messageUpdate.
+ * @param {Discord.Message} message
+ * @param {Discord.Client} client
+ */
+async function checkMessageImages(message, client) {
+    if (message.attachments.size < MIN_ATTACHMENTS) return;
+
+    const key = `${message.id}:${[...message.attachments.keys()].join(',')}`;
+    if (scanned.has(key)) return;
+    scanned.add(key);
+    if (scanned.size > 1000) scanned.delete(scanned.values().next().value);
+
+    try {
+        await handleScamCheck(message, client);
+    } catch (error) {
+        console.log(`[ERROR] Scam image scan failed: ${error}`);
+    }
+}
+
 module.exports = {
     name: 'messageCreate',
     once: false,
+    checkMessageImages,
     /**
      * @param {Discord.Message} message
      * @param {Discord.Client} client
@@ -238,13 +263,7 @@ module.exports = {
             console.log(`[DEBUG] ${message.author.tag}: ${message.attachments.size} attachment(s), types: ${[...message.attachments.values()].map(a => a.contentType).join(', ')}`);
         }
 
-        if (message.attachments.size >= MIN_ATTACHMENTS) {
-            try {
-                await handleScamCheck(message, client);
-            } catch (error) {
-                console.log(`[ERROR] Scam image scan failed: ${error}`);
-            }
-        }
+        await checkMessageImages(message, client);
 
         if (message.reference && message.content.toLowerCase() === 'timeout') {
             if (message.author.id !== client.config.devId) return;
@@ -268,12 +287,12 @@ module.exports = {
 
         if (message.content.includes('eval')) {
             const codeButton = new Discord.ButtonBuilder()
-            .setCustomId('code_eval')
-            .setLabel('Submit Code')
-            .setStyle(Discord.ButtonStyle.Primary);
+                .setCustomId('code_eval')
+                .setLabel('Submit Code')
+                .setStyle(Discord.ButtonStyle.Primary);
 
             const codeActionRow = new Discord.ActionRowBuilder()
-            .addComponents(codeButton);
+                .addComponents(codeButton);
 
             message.delete();
             message.channel.send({ components: [codeActionRow] });
