@@ -27,6 +27,8 @@ const LINK_REGEX = /https?:\/\/[^\s<>]+/gi;
  * Stays silent for normal text messages.
  */
 function debugMessage(message, source, client) {
+    if (!client.config.debugLogging) return;
+
     const where = `${source} ${message.author?.tag} in #${message.channel?.name} (msg ${message.id}${message.author?.bot ? ', BOT' : ''})`;
 
     const inspect = (part, label) => {
@@ -62,18 +64,33 @@ function debugMessage(message, source, client) {
     }
 }
 
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
 /**
  * @param {string} url
+ * @param {boolean} debug
  * @returns {Promise<Buffer>}
  */
-function fetchImageBuffer(url) {
+function fetchImageBuffer(url, debug) {
     return new Promise((resolve, reject) => {
         https.get(url, (res) => {
             const chunks = [];
-            res.on('data', chunk => chunks.push(chunk));
+            let size = 0;
+
+            res.on('data', chunk => {
+                size += chunk.length;
+
+                // don't let a huge "image" exhaust memory
+                if (size > MAX_IMAGE_BYTES) {
+                    res.destroy();
+                    return reject(new Error(`Image exceeds ${MAX_IMAGE_BYTES} bytes`));
+                }
+
+                chunks.push(chunk);
+            });
             res.on('end', () => {
                 const buffer = Buffer.concat(chunks);
-                console.log(`[DEBUG] downloaded status=${res.statusCode} type=${res.headers['content-type']} bytes=${buffer.length} ${url}`);
+                if (debug) console.log(`[DEBUG] downloaded status=${res.statusCode} type=${res.headers['content-type']} bytes=${buffer.length} ${url}`);
                 resolve(buffer);
             });
             res.on('error', reject);
@@ -83,18 +100,19 @@ function fetchImageBuffer(url) {
 
 /**
  * @param {string} url
+ * @param {boolean} debug
  * @returns {Promise<string>}
  */
-async function extractTextFromImage(url) {
+async function extractTextFromImage(url, debug) {
     try {
-        const buffer = await fetchImageBuffer(url);
+        const buffer = await fetchImageBuffer(url, debug);
         // Tesseract can't read some webp files, so hand it a PNG instead
         const png = await sharp(buffer).flatten({ background: '#ffffff' }).png().toBuffer();
-        console.log(`[DEBUG] OCR starting ${url}`);
+        if (debug) console.log(`[DEBUG] OCR starting ${url}`);
         const { data: { text } } = await Tesseract.recognize(png, 'eng');
         // collapse line breaks so phrases split across lines still match
         const clean = text.toLowerCase().replace(/\s+/g, ' ');
-        console.log(`[DEBUG] OCR result (${clean.length} chars): ${clean}`);
+        if (debug) console.log(`[DEBUG] OCR result (${clean.length} chars): ${clean}`);
         return clean;
     } catch (err) {
         console.log(`[ERROR] OCR failed for ${url}: ${err}`);
@@ -107,27 +125,29 @@ async function extractTextFromImage(url) {
  * @returns {Promise<{ detected: boolean, reason: string | null }>}
  */
 async function scanImagesForScam(message) {
+    const debug = message.client.config.debugLogging;
+
     const images = [...message.attachments.values()].filter(a => {
         const supported = SUPPORTED_IMAGE_TYPES.includes(a.contentType?.split(';')[0].trim());
-        if (!supported) console.log(`[DEBUG] not scanning ${a.name}: unsupported type ${a.contentType}`);
+        if (!supported && debug) console.log(`[DEBUG] not scanning ${a.name}: unsupported type ${a.contentType}`);
         return supported;
     });
 
-    console.log(`[DEBUG] scanning ${images.length}/${message.attachments.size} images on msg ${message.id}`);
+    if (debug) console.log(`[DEBUG] scanning ${images.length}/${message.attachments.size} images on msg ${message.id}`);
 
-    const texts = await Promise.all(images.map(a => extractTextFromImage(a.url)));
+    const texts = await Promise.all(images.map(a => extractTextFromImage(a.url, debug)));
 
     for (const text of texts) {
         if (!text) continue;
 
         const match = SCAM_DOMAINS.find(d => text.includes(d)) || SCAM_PHRASES.find(p => text.includes(p));
         if (match) {
-            console.log(`[DEBUG] MATCH "${match}" on msg ${message.id}`);
+            if (debug) console.log(`[DEBUG] MATCH "${match}" on msg ${message.id}`);
             return { detected: true, reason: `Matched: "${match}"` };
         }
     }
 
-    console.log(`[DEBUG] no match on msg ${message.id}`);
+    if (debug) console.log(`[DEBUG] no match on msg ${message.id}`);
     return { detected: false, reason: null };
 }
 
@@ -293,15 +313,20 @@ const scanned = new Set();
  * @param {Discord.Client} client
  */
 async function checkMessageImages(message, client) {
+    const debug = client.config.debugLogging;
+
     if (message.attachments.size < MIN_ATTACHMENTS) {
-        if (message.attachments.size > 0) {
+        if (message.attachments.size > 0 && debug) {
             console.log(`[DEBUG] skipped msg ${message.id}: ${message.attachments.size} attachment(s), need ${MIN_ATTACHMENTS}`);
         }
         return;
     }
 
     const key = `${message.id}:${[...message.attachments.keys()].join(',')}`;
-    if (scanned.has(key)) return console.log(`[DEBUG] skipped msg ${message.id}: already scanned`);
+    if (scanned.has(key)) {
+        if (debug) console.log(`[DEBUG] skipped msg ${message.id}: already scanned`);
+        return;
+    }
     scanned.add(key);
     if (scanned.size > 1000) scanned.delete(scanned.values().next().value);
 

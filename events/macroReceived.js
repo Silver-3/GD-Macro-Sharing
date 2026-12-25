@@ -26,11 +26,20 @@ module.exports = {
                 if (extensions.includes(macro.type.slice(1))) channel = guild.channels.cache.get(client.config.channels[type]);
             }
 
+            // no channel configured for this type: don't leave the file orphaned
+            if (!channel) {
+                console.log(`[ERROR] No channel configured for macro type "${macro.type}", discarding upload`);
+                try {
+                    fs.unlinkSync(macro.filePath);
+                } catch {}
+                return;
+            }
+
             const user = await client.users.fetch(macro.userID);
             const name = macro.name.replaceAll('_', ' ');
 
             const title = `${name} made by ${macro.author} | Noclip: ${macro.noclip} | ID: ${macro.id}`;
-            const notes = macro.notes.length > 0 ? `Additional Notes: ${macro.notes}` : "";
+            const notes = macro.notes?.length > 0 ? `Additional Notes: ${macro.notes}` : "";
 
             const embed = new Discord.EmbedBuilder()
                 .setAuthor({
@@ -106,6 +115,13 @@ module.exports = {
             }
         } catch (error) {
             console.log(error);
+
+            // clean up files still sitting in uploads so failures don't pile up
+            if (macro.filePath.includes("uploads")) {
+                try {
+                    if (fs.existsSync(macro.filePath)) fs.unlinkSync(macro.filePath);
+                } catch {}
+            }
         } finally {
             setTimeout(() => {
                 macros.delete(key);

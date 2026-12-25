@@ -12,6 +12,9 @@ module.exports = async (interaction, client) => {
         const codeInput = interaction.fields.getTextInputValue('code_modal_eval');
         const name = interaction.user.globalName || interaction.user.username;
 
+        // embed fields are capped at 1024 chars, show a truncated copy of longer code
+        const codeDisplay = codeInput.length > 1000 ? codeInput.slice(0, 1000) + '...' : codeInput;
+
         const deleteButton = new Discord.ButtonBuilder()
             .setCustomId('delete_eval')
             .setLabel('Delete')
@@ -23,9 +26,9 @@ module.exports = async (interaction, client) => {
         try {
             let output = await util.inspect((await eval(codeInput)));
 
-            if (output.includes(client.config.token)) output = output.replace(client.config.token, '[REDACTED]');
-
-            if (codeInput.length > 1024) code = "Code has over 1024 characters.";
+            for (const secret of [client.config.token, client.config.clientSecret, client.config.sessionSecret]) {
+                if (secret && output.includes(secret)) output = output.split(secret).join('[REDACTED]');
+            }
 
             if (output.length > 1024) {
                 const embed = new Discord.EmbedBuilder()
@@ -34,7 +37,7 @@ module.exports = async (interaction, client) => {
                     .addFields(
                         [{
                                 name: 'Code',
-                                value: "```js\n" + codeInput + "```"
+                                value: "```js\n" + codeDisplay + "```"
                             },
                             {
                                 name: 'Output',
@@ -51,21 +54,25 @@ module.exports = async (interaction, client) => {
                     })
 
 
-                fs.writeFileSync('./output.sh', output);
+                // unique filename so concurrent evals don't overwrite each other
+                const outputFile = `./output-${interaction.id}.sh`;
+                fs.writeFileSync(outputFile, output);
 
                 await interaction.reply({
                     components: [deleteActionRow],
                     embeds: [embed],
                     files: [{
-                        attachment: './output.sh',
+                        attachment: outputFile,
                         name: 'output.sh'
                     }]
                 });
 
                 setTimeout(() => {
-                    fs.unlinkSync('./output.sh', function (error) {
-                        if (error) return console.log(error);
-                    });
+                    try {
+                        fs.unlinkSync(outputFile);
+                    } catch (error) {
+                        console.log(error);
+                    }
                 }, 1000);
             } else {
                 const embed = new Discord.EmbedBuilder()
@@ -74,7 +81,7 @@ module.exports = async (interaction, client) => {
                     .addFields(
                         [{
                                 name: 'Code',
-                                value: "```js\n" + codeInput + "```"
+                                value: "```js\n" + codeDisplay + "```"
                             },
                             {
                                 name: 'Output',
@@ -101,7 +108,7 @@ module.exports = async (interaction, client) => {
             const embed = new Discord.EmbedBuilder()
                 .addFields({
                     name: 'Code',
-                    value: "```js\n" + codeInput + "```"
+                    value: "```js\n" + codeDisplay + "```"
                 }, {
                     name: 'Error',
                     value: "```sh\n" + error + "```"

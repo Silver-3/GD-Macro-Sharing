@@ -3,19 +3,6 @@ const Discord = require('discord.js');
 const db = require('../handlers/database.js');
 const Canvas = require('@napi-rs/canvas');
 
-async function tallyMacros() {
-    const rows = await db.all();
-    const counts = new Map();
-
-    for (const row of rows) {
-        const userId = row.userId || row.userID;
-        if (!userId) continue;
-
-        counts.set(userId, (counts.get(userId) || 0) + 1);
-    }
-    return counts;
-}
-
 async function leaderboardImage(data) {
     const width = 750;
     const rowHeight = 80;
@@ -85,7 +72,7 @@ async function leaderboardImage(data) {
  * @param {Discord.CommandInteraction} interaction 
  */
 module.exports.run = async (interaction, client) => {
-    const counts = await tallyMacros();
+    const counts = db.tally();
     const sortedAll = [...counts.entries()].sort(([, a], [, b]) => b - a);
     const totalMacros = sortedAll.reduce((sum, [, c]) => sum + c, 0);
 

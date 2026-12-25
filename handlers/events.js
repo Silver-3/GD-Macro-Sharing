@@ -11,9 +11,9 @@ module.exports = (client) => {
         console.log(`[EVENT] ${eventName} has loaded.`);
 
         if (event.once) {
-            client.once(event.name, (...args) => event.run(...args, client, client.db));
+            client.once(event.name, (...args) => event.run(...args, client));
         } else {
-            client.on(event.name, (...args) => event.run(...args, client, client.db));
+            client.on(event.name, (...args) => event.run(...args, client));
         }
     }
 

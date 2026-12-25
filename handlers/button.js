@@ -5,6 +5,13 @@ const Discord = require('discord.js');
  * @param {Discord.Client} client
  */
 
+// only the ticket owner or an event manager may act on a ticket channel
+function isTicketAuthorized(interaction, client) {
+    if (!interaction.channel.name?.startsWith('ticket-')) return false;
+    if (interaction.member.roles.cache.has(client.config.roles.eventManager)) return true;
+    return interaction.channel.name === `ticket-${interaction.user.id}`;
+}
+
 module.exports = async (interaction, client) => {
     if (interaction.customId === 'delete_eval' || interaction.customId === 'delete') {
         if (interaction.user.id === client.config.devId) interaction.message.delete();
@@ -31,6 +38,13 @@ module.exports = async (interaction, client) => {
     } else if (interaction.customId.startsWith('role')) {
         const roleInput = interaction.customId.replace('role_', '');
         const role = interaction.guild.roles.cache.get(client.config.roles[roleInput]);
+
+        if (!role) {
+            return interaction.reply({
+                content: '❌ This role button is no longer valid',
+                flags: Discord.MessageFlags.Ephemeral
+            });
+        }
 
         if (interaction.member.roles.cache.has(role.id)) {
             interaction.member.roles.remove(role.id);
@@ -94,6 +108,13 @@ module.exports = async (interaction, client) => {
             components: [actionRow]
         });
     } else if (interaction.customId === 'ticket_close') {
+        if (!isTicketAuthorized(interaction, client)) {
+            return interaction.reply({
+                content: '❌ Only the ticket owner or an event manager can close this ticket',
+                flags: Discord.MessageFlags.Ephemeral
+            });
+        }
+
         const closeButton = new Discord.ButtonBuilder()
             .setCustomId('ticket_close_confirm')
             .setLabel('Close')
@@ -112,6 +133,13 @@ module.exports = async (interaction, client) => {
             components: [actionRow]
         });
     } else if (interaction.customId === 'ticket_close_confirm') {
+        if (!isTicketAuthorized(interaction, client)) {
+            return interaction.reply({
+                content: '❌ Only the ticket owner or an event manager can close this ticket',
+                flags: Discord.MessageFlags.Ephemeral
+            });
+        }
+
         interaction.message.delete();
 
         interaction.channel.permissionOverwrites.delete(interaction.channel.name.replace('ticket-', ''));
@@ -140,13 +168,25 @@ module.exports = async (interaction, client) => {
     } else if (interaction.customId === 'ticket_close_cancel') {
         interaction.message.delete();
     } else if (interaction.customId === 'ticket_reopen') {
+        if (!isTicketAuthorized(interaction, client)) {
+            return interaction.reply({
+                content: '❌ Only the ticket owner or an event manager can do this',
+                flags: Discord.MessageFlags.Ephemeral
+            });
+        }
+
         interaction.message.delete();
         interaction.channel.permissionOverwrites.create(interaction.channel.name.replace('ticket-', ''), {
             ViewChannel: true
         });
     } else if (interaction.customId === 'ticket_delete') {
-        interaction.channel.delete();
-    } else if (interaction.customId == 'delete_channel') {
+        if (!isTicketAuthorized(interaction, client)) {
+            return interaction.reply({
+                content: '❌ Only the ticket owner or an event manager can do this',
+                flags: Discord.MessageFlags.Ephemeral
+            });
+        }
+
         interaction.channel.delete();
     }
 }

@@ -1,5 +1,8 @@
 require('dotenv').config();
 
+// default to production so express never renders stack traces to clients
+if (!process.env.NODE_ENV) process.env.NODE_ENV = 'production';
+
 const Discord = require('discord.js');
 const server = require('./dashboard/server.js');
 const db = require('./handlers/database.js');
@@ -14,11 +17,11 @@ client.config = config;
 client.preLoginLogQueue = [];
 
 if (config.sendLogs == true) {
-    const originalConsoleLog = console.log;
+    client.originalConsoleLog = console.log;
 
     console.log = function (message) {
         client.preLoginLogQueue.push(message);
-        originalConsoleLog(message);
+        client.originalConsoleLog(message);
     }
 }
 

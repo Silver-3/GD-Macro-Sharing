@@ -241,19 +241,6 @@ async function fetchLevel(levelId) {
   return result;
 }
 
-async function tallyMacros() {
-  const rows = await db.all();
-  const counts = new Map();
-
-  for (const row of rows) {
-    const uid = row.userId || row.userID;
-    if (!uid) continue;
-
-    counts.set(uid, (counts.get(uid) || 0) + 1);
-  }
-  return counts;
-}
-
 module.exports.run = (client) => {
   app.use(async (req, res, next) => {
     res.locals.currentUser = null;
@@ -278,7 +265,7 @@ module.exports.run = (client) => {
 
   app.get('/', async (req, res) => {
     try {
-      const counts = await tallyMacros();
+      const counts = db.tally();
 
       const sortedAll = [...counts.entries()].sort(([, a], [, b]) => b - a);
       const totalMacros = sortedAll.reduce((sum, [, c]) => sum + c, 0);

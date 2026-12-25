@@ -13,7 +13,7 @@ module.exports = {
             if (!command) return;
 
             try {
-                command.autocomplete(interaction, client)
+                await command.autocomplete(interaction, client);
             } catch (error) {
                 console.log(error);
             }
@@ -30,9 +30,16 @@ module.exports = {
         if (command.data.devOnly == true && interaction.user.id !== client.config.devId) return interaction.reply({ content: '❌ You can not use this command', flags: Discord.MessageFlags.Ephemeral });
 
         try {
-            command.run(interaction, client);
+            await command.run(interaction, client);
         } catch (error) {
             console.log(error);
+
+            if (!interaction.deferred && !interaction.replied) {
+                await interaction.reply({
+                    content: '❌ Something went wrong',
+                    flags: Discord.MessageFlags.Ephemeral
+                }).catch(() => {});
+            }
         }
     }
 }

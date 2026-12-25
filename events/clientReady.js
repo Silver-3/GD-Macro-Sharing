@@ -4,7 +4,7 @@ const path = require('path');
 
 module.exports = {
     name: 'clientReady',
-    once: false,
+    once: true,
     /**
      * @param {Discord.Client} client 
      */
@@ -20,7 +20,9 @@ module.exports = {
         fs.appendFileSync(logFilePath, `--- Log Start: ${new Date().toISOString()} ---\n`);
 
         if (client.config.sendLogs == true) {
-            const originalConsoleLog = console.log;
+            // use the real console.log stored by index.js, not the pre-login wrapper,
+            // otherwise every log still piles up in preLoginLogQueue forever
+            const originalConsoleLog = client.originalConsoleLog || console.log;
 
             const user = await client.users.fetch(client.config.devId);
             const dmChannel = await user.createDM();
@@ -65,14 +67,22 @@ module.exports = {
                     let logEntry = logQueue.shift();
                     updatedLogs += logEntry + '\n';
 
-                    if (updatedLogs.length > 1900) {
-                        logMsg = await dmChannel.send("```Bot Uptime: " + getFormattedUptime() + "\n\nBot Logs:\n" + logEntry + "```");
-                        updatedLogs = '';
-                    } else {
-                        await logMsg.edit("```Bot Uptime: " + getFormattedUptime() + "\n\nBot Logs:\n" + updatedLogs + "```");
-                    }
-
+                    // write to the log file first so entries survive DM failures
                     fs.appendFileSync(logFilePath, `${new Date().toISOString()} - ${logEntry}\n`);
+
+                    try {
+                        if (updatedLogs.length > 1900) {
+                            logMsg = await dmChannel.send("```Bot Uptime: " + getFormattedUptime() + "\n\nBot Logs:\n" + logEntry + "```");
+                            updatedLogs = '';
+                        } else {
+                            await logMsg.edit("```Bot Uptime: " + getFormattedUptime() + "\n\nBot Logs:\n" + updatedLogs + "```");
+                        }
+                    } catch (error) {
+                        // the log message is gone or unreachable, stop retrying and drop the backlog
+                        console.log(`[ERROR] Failed to update discord log message: ${error}`);
+                        logQueue.length = 0;
+                        break;
+                    }
                 }
 
                 isProcessingQueue = false;
@@ -85,8 +95,6 @@ module.exports = {
                 originalConsoleLog(message);
                 logQueue.push(message);
                 processLogQueue();
-
-                fs.appendFileSync(logFilePath, `${new Date().toISOString()} - ${message}\n`);
             };
         }
 
@@ -108,7 +116,8 @@ module.exports = {
 
         if (client.config.sendLogs == true) {
             setInterval(() => {
-                logMsg.edit(logMsg.content.replace(/Bot Uptime: [\s\S]*?\n/, "Bot Uptime: " + getFormattedUptime() + "\n"));
+                // ignore failures, e.g. if the log message was deleted in discord
+                logMsg.edit(logMsg.content.replace(/Bot Uptime: [\s\S]*?\n/, "Bot Uptime: " + getFormattedUptime() + "\n")).catch(() => {});
             }, 10000);
         }
     }

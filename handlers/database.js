@@ -61,6 +61,22 @@ class Database {
         }));
     }
 
+    tally() {
+        if (!this.db) throw new Error("Database not connected!");
+
+        const rows = this.all();
+        const counts = new Map();
+
+        for (const row of rows) {
+            const uid = row.userId || row.userID;
+            if (!uid) continue;
+
+            counts.set(uid, (counts.get(uid) || 0) + 1);
+        }
+
+        return counts;
+    }
+
     delete(channelId) {
         if (!this.db) throw new Error("Database not connected!");
 

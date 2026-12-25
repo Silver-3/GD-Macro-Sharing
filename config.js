@@ -5,6 +5,7 @@ module.exports = {
     clientSecret: process.env.clientSecret,
     devId: "857933376883654716",
     sendLogs: true,
+    debugLogging: false,
 
     // -- Server ID --
     serverId: "1216309521819893900",
