@@ -59,11 +59,16 @@ module.exports = {
                 }
             });
 
+            // display name for the file: the sanitized original name if we have
+            // one, otherwise fall back to the uuid name on disk
+            const attachmentName = path.basename(macro.originalFileName || '') || path.basename(macro.filePath);
+
             if (macro.size > 10) {
                 const folder = path.join(__dirname, "../macros", thread.id);
                 if (!fs.existsSync(folder)) fs.mkdirSync(folder, { recursive: true });
 
-                const filePath = path.join(folder, macro.originalFileName);
+                // attachmentName is always a bare basename (built above), safe to join
+                const filePath = path.join(folder, attachmentName);
                 if (fs.existsSync(macro.filePath)) fs.renameSync(macro.filePath, filePath);
 
                 const downloadedMacro = `${client.config.urls.full}download/${thread.id}/download`;
@@ -93,7 +98,13 @@ module.exports = {
                 });
             } else {
                 if (fs.existsSync(macro.filePath)) {
-                    await thread.send({ content: `<@${user.id}>`, files: [macro.filePath] });
+                    // attach with the original file name instead of the uuid the
+                    // file was stored under on disk
+                    const attachment = new Discord.AttachmentBuilder(macro.filePath, {
+                        name: attachmentName
+                    });
+
+                    await thread.send({ content: `<@${user.id}>`, files: [attachment] });
                     
                     db.push({
                         name: macro.name,

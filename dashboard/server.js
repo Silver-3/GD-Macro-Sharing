@@ -136,6 +136,23 @@ const upload = multer({
   }
 });
 
+// strips path components, control chars and leading dots from the client-supplied
+// filename; the file on disk keeps its UUID name, but this is what gets used as
+// the Discord attachment name and for the >10mb rename
+function sanitizeFileName(name) {
+  let base = path
+    .basename(String(name ?? "").replace(/\\/g, "/"))
+    .replace(/[\x00-\x1f\x7f]/g, "")
+    .replace(/^\.+/, "")
+    .trim();
+
+  const ext = path.extname(base).toLowerCase();
+  const maxBaseLength = 100 - ext.length;
+  if (base.length > maxBaseLength) base = base.slice(0, maxBaseLength) + ext;
+
+  return base || `macro${ext}`;
+}
+
 const uploadLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   limit: 5,
@@ -419,7 +436,7 @@ module.exports.run = (client) => {
       id,
       name: safeName,
       author,
-      originalFileName: file.originalname,
+      originalFileName: sanitizeFileName(file.originalname),
       filePath: file.path,
       size: (file.size / (1024 * 1024)).toFixed(2),
       type: fileType,
