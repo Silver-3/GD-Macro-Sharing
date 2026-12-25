@@ -1,6 +1,7 @@
 const Discord = require('discord.js');
 const Tesseract = require('tesseract.js');
 const https = require('https');
+const sharp = require('sharp');
 
 // keep these lowercase, the OCR text is lowercased before matching
 const SCAM_DOMAINS = ['kasowin.com', 'serowin.com', 'kasowin', 'serowin', 'civaplays.com', 'civaplays'];
@@ -13,11 +14,53 @@ const SCAM_PHRASES = [
 ];
 
 const SUPPORTED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
-const MIN_ATTACHMENTS = 2;
+const MIN_ATTACHMENTS = 1;
 const TIMEOUT_MS = 10 * 60 * 1000;
 
 const FLAG_WINDOW_MS = 60 * 1000;
 const cases = new Map();
+
+const LINK_REGEX = /https?:\/\/[^\s<>]+/gi;
+
+/**
+ * Prints every attachment, link, embed, sticker and forward on a message.
+ * Stays silent for normal text messages.
+ */
+function debugMessage(message, source, client) {
+    const where = `${source} ${message.author?.tag} in #${message.channel?.name} (msg ${message.id}${message.author?.bot ? ', BOT' : ''})`;
+
+    const inspect = (part, label) => {
+        for (const a of part.attachments?.values() ?? []) {
+            console.log(`[DEBUG] ${where} ${label}ATTACHMENT name=${a.name} type=${a.contentType} size=${a.size} url=${a.url}`);
+        }
+        for (const link of part.content?.match(LINK_REGEX) ?? []) {
+            console.log(`[DEBUG] ${where} ${label}LINK ${link}`);
+        }
+        for (const e of part.embeds ?? []) {
+            const data = e.data ?? e;
+            console.log(`[DEBUG] ${where} ${label}EMBED type=${data.type} url=${data.url} image=${data.image?.url} thumbnail=${data.thumbnail?.url}`);
+        }
+        for (const s of part.stickers?.values() ?? []) {
+            console.log(`[DEBUG] ${where} ${label}STICKER ${s.name}`);
+        }
+    };
+
+    inspect(message, '');
+
+    const snapshots = [...(message.messageSnapshots?.values() ?? [])];
+    for (const snapshot of snapshots) {
+        console.log(`[DEBUG] ${where} FORWARDED message found`);
+        inspect(snapshot, 'FORWARDED ');
+    }
+
+    // a user message with nothing in it usually means Discord is withholding the data
+    const empty = !message.content && !message.attachments?.size && !message.embeds?.length
+        && !message.stickers?.size && !snapshots.length;
+    if (empty && !message.system) {
+        const hasIntent = client.options.intents.has(Discord.GatewayIntentBits.MessageContent);
+        console.log(`[DEBUG] ${where} arrived EMPTY (type=${message.type}). MessageContent intent in code: ${hasIntent}`);
+    }
+}
 
 /**
  * @param {string} url
@@ -28,7 +71,11 @@ function fetchImageBuffer(url) {
         https.get(url, (res) => {
             const chunks = [];
             res.on('data', chunk => chunks.push(chunk));
-            res.on('end', () => resolve(Buffer.concat(chunks)));
+            res.on('end', () => {
+                const buffer = Buffer.concat(chunks);
+                console.log(`[DEBUG] downloaded status=${res.statusCode} type=${res.headers['content-type']} bytes=${buffer.length} ${url}`);
+                resolve(buffer);
+            });
             res.on('error', reject);
         }).on('error', reject);
     });
@@ -41,13 +88,16 @@ function fetchImageBuffer(url) {
 async function extractTextFromImage(url) {
     try {
         const buffer = await fetchImageBuffer(url);
-        const { data: { text } } = await Tesseract.recognize(buffer, 'eng');
+        // Tesseract can't read some webp files, so hand it a PNG instead
+        const png = await sharp(buffer).flatten({ background: '#ffffff' }).png().toBuffer();
+        console.log(`[DEBUG] OCR starting ${url}`);
+        const { data: { text } } = await Tesseract.recognize(png, 'eng');
         // collapse line breaks so phrases split across lines still match
         const clean = text.toLowerCase().replace(/\s+/g, ' ');
-        console.log(`[OCR] ${clean}`); // remove once you're done debugging
+        console.log(`[DEBUG] OCR result (${clean.length} chars): ${clean}`);
         return clean;
     } catch (err) {
-        console.log(`[ERROR] OCR failed: ${err}`);
+        console.log(`[ERROR] OCR failed for ${url}: ${err}`);
         return '';
     }
 }
@@ -57,11 +107,13 @@ async function extractTextFromImage(url) {
  * @returns {Promise<{ detected: boolean, reason: string | null }>}
  */
 async function scanImagesForScam(message) {
-    const images = [...message.attachments.values()].filter(a =>
-        SUPPORTED_IMAGE_TYPES.includes(a.contentType?.split(';')[0].trim())
-    );
+    const images = [...message.attachments.values()].filter(a => {
+        const supported = SUPPORTED_IMAGE_TYPES.includes(a.contentType?.split(';')[0].trim());
+        if (!supported) console.log(`[DEBUG] not scanning ${a.name}: unsupported type ${a.contentType}`);
+        return supported;
+    });
 
-    console.log(`[DEBUG] scanning ${images.length}/${message.attachments.size} images`);
+    console.log(`[DEBUG] scanning ${images.length}/${message.attachments.size} images on msg ${message.id}`);
 
     const texts = await Promise.all(images.map(a => extractTextFromImage(a.url)));
 
@@ -69,9 +121,13 @@ async function scanImagesForScam(message) {
         if (!text) continue;
 
         const match = SCAM_DOMAINS.find(d => text.includes(d)) || SCAM_PHRASES.find(p => text.includes(p));
-        if (match) return { detected: true, reason: `Matched: "${match}"` };
+        if (match) {
+            console.log(`[DEBUG] MATCH "${match}" on msg ${message.id}`);
+            return { detected: true, reason: `Matched: "${match}"` };
+        }
     }
 
+    console.log(`[DEBUG] no match on msg ${message.id}`);
     return { detected: false, reason: null };
 }
 
@@ -126,6 +182,7 @@ async function removeMessages(scamCase, messages, client) {
 
     results.forEach((result, i) => {
         if (result.status === 'fulfilled') {
+            console.log(`[DEBUG] deleted msg ${messages[i].id}`);
             scamCase.channels.add(messages[i].channel.id);
         } else {
             console.log(`[ERROR] Failed to delete message ${messages[i].id}: ${result.reason}`);
@@ -142,12 +199,13 @@ async function removeMessages(scamCase, messages, client) {
 async function handleScamCheck(message, client) {
     const member = message.member;
     if (!member) return console.log('[DEBUG] skipped: no member');
-    if (member.roles.cache.has(client.config.roles.img)) return console.log('[DEBUG] skipped: has img role');
+    if (member.roles.cache.has(client.config.roles.img)) return console.log(`[DEBUG] skipped: ${message.author.tag} has img role`);
 
     const userId = message.author.id;
     const existing = cases.get(userId);
 
     if (existing) {
+        console.log(`[DEBUG] existing case for ${message.author.tag} (${existing.status}), msg ${message.id}`);
         if (existing.status === 'scanning') {
             existing.queue.push(message);
         } else {
@@ -188,6 +246,7 @@ async function handleScamCheck(message, client) {
 
         try {
             await member.timeout(TIMEOUT_MS, 'Possible scam');
+            console.log(`[DEBUG] timed out ${message.author.tag}`);
         } catch (error) {
             console.log(`[ERROR] Failed to time out member: ${error}`);
         }
@@ -234,10 +293,15 @@ const scanned = new Set();
  * @param {Discord.Client} client
  */
 async function checkMessageImages(message, client) {
-    if (message.attachments.size < MIN_ATTACHMENTS) return;
+    if (message.attachments.size < MIN_ATTACHMENTS) {
+        if (message.attachments.size > 0) {
+            console.log(`[DEBUG] skipped msg ${message.id}: ${message.attachments.size} attachment(s), need ${MIN_ATTACHMENTS}`);
+        }
+        return;
+    }
 
     const key = `${message.id}:${[...message.attachments.keys()].join(',')}`;
-    if (scanned.has(key)) return;
+    if (scanned.has(key)) return console.log(`[DEBUG] skipped msg ${message.id}: already scanned`);
     scanned.add(key);
     if (scanned.size > 1000) scanned.delete(scanned.values().next().value);
 
@@ -252,16 +316,16 @@ module.exports = {
     name: 'messageCreate',
     once: false,
     checkMessageImages,
+    debugMessage,
     /**
      * @param {Discord.Message} message
      * @param {Discord.Client} client
      */
     run: async (message, client) => {
-        if (!message.guild || message.author.bot) return;
+        // ignore DMs and bots before logging anything
+        if (!message.guildId || message.author.bot) return;
 
-        if (message.attachments.size > 0) {
-            console.log(`[DEBUG] ${message.author.tag}: ${message.attachments.size} attachment(s), types: ${[...message.attachments.values()].map(a => a.contentType).join(', ')}`);
-        }
+        debugMessage(message, 'NEW', client);
 
         await checkMessageImages(message, client);
 

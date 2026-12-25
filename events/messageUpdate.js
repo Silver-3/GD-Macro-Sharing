@@ -1,14 +1,15 @@
-const { checkMessageImages } = require('./messageCreate');
+const { Message } = require('discord.js');
+const { checkMessageImages, debugMessage } = require('./messageCreate');
 
 module.exports = {
     name: 'messageUpdate',
     once: false,
-    /**
-     * discord.js passes (oldMessage, newMessage), and your loader adds client last.
-     */
     run: async (...args) => {
-        const client = args[args.length - 1];
-        let message = args[args.length - 2];
+        // take the newest Message passed in, however the loader orders its arguments
+        let message = args.filter(a => a instanceof Message).pop();
+        if (!message) return console.log('[DEBUG] messageUpdate got no message object');
+        if (!message.guildId) return; // ignore DMs
+        const client = message.client;
 
         try {
             // messages the bot hadn't cached come through as partials
@@ -16,9 +17,7 @@ module.exports = {
 
             if (!message.guild || !message.author || message.author.bot) return;
 
-            if (message.attachments.size > 0) {
-                console.log(`[DEBUG] EDIT ${message.author.tag}: ${message.attachments.size} attachment(s), types: ${[...message.attachments.values()].map(a => a.contentType).join(', ')}`);
-            }
+            debugMessage(message, 'EDIT', client);
 
             await checkMessageImages(message, client);
         } catch (error) {
