@@ -374,7 +374,8 @@ module.exports = {
 
         if (message.author.id !== client.config.devId) return;
 
-        if (message.content.includes('eval')) {
+        // exact match only, so any message mentioning the word "eval" doesn't post the button
+        if (message.content.trim().toLowerCase() === 'eval') {
             const codeButton = new Discord.ButtonBuilder()
                 .setCustomId('code_eval')
                 .setLabel('Submit Code')

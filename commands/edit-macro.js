@@ -41,15 +41,22 @@ module.exports.run = async (interaction, client) => {
 
     if (match) {
         const [, name, author, noclip, id] = match;
-        const newChannelName = interaction.channel.name.replace(name, newName).replace(`made by ${author}`, `made by ${newAuthor}`).replace(`ID: ${id}`, `ID: ${levelId}`);
+
+        // rebuild the title instead of substring-replacing: the old name can
+        // appear multiple times, and $ sequences in the new name would be
+        // interpreted by String.replace
+        const newTitle = `${newName} made by ${newAuthor} | Noclip: ${noclip} | ID: ${levelId}`;
+        const oldTitle = `${name} made by ${author} | Noclip: ${noclip} | ID: ${id}`;
         let currentMessage = '';
+        let channelRenamed = false;
 
         try {
-            await interaction.channel.setName(newChannelName);
+            await interaction.channel.setName(newTitle);
+            channelRenamed = true;
             currentMessage = currentMessage + '✅ Channel name updated';
         } catch (error) {
             console.log(`[ERROR] Failed to update channel name: ${error}`);
-            currentMessage = currentMessage + '❌ Failed to change channel name';
+            currentMessage = currentMessage + '\n❌ Failed to change channel name';
         }
 
         try {
@@ -57,7 +64,7 @@ module.exports.run = async (interaction, client) => {
             const embed = message.embeds[0];
 
             const newEmbed = Discord.EmbedBuilder.from(embed)
-                .setDescription(embed.description.replace(name, newName).replace(`made by ${author}`, `made by ${newAuthor}`).replace(`ID: ${id}`, `ID: ${levelId}`))
+                .setDescription(embed.description.replace(oldTitle, () => newTitle))
 
             await message.edit({
                 embeds: [newEmbed]
@@ -69,14 +76,18 @@ module.exports.run = async (interaction, client) => {
             currentMessage = currentMessage + '\n❌ Failed to update embed'
         }
 
-        try {
-            db.change(interaction.channel.id, 'name', newName);
-            db.change(interaction.channel.id, 'author', newAuthor);
-            db.change(interaction.channel.id, 'levelId', levelId);
-            currentMessage = currentMessage + '\n✅ DB updated';
-        } catch (error) {
-            console.log(`[ERROR] Failed to update db: ${error}`);
-            currentMessage = currentMessage + '\n❌ Failed to update db'
+        // only touch the db if the channel rename succeeded, otherwise discord
+        // and the db would disagree about which macro this thread holds
+        if (channelRenamed) {
+            try {
+                db.change(interaction.channel.id, 'name', newName);
+                db.change(interaction.channel.id, 'author', newAuthor);
+                db.change(interaction.channel.id, 'levelId', levelId);
+                currentMessage = currentMessage + '\n✅ DB updated';
+            } catch (error) {
+                console.log(`[ERROR] Failed to update db: ${error}`);
+                currentMessage = currentMessage + '\n❌ Failed to update db'
+            }
         }
 
         await interaction.editReply({

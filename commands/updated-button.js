@@ -9,7 +9,7 @@ module.exports.run = async (interaction, client) => {
     const messages = await interaction.channel.messages.fetch({ limit: 2, after: interaction.channel.id });
     const message = messages.at(-1);
 
-    if (interaction.channel.isThread() && message.components[0]) {
+    if (interaction.channel.isThread() && message?.components?.[0]) {
         const button = new Discord.ButtonBuilder()
             .setLabel("Download Macro (above 10mb)")
             .setStyle(Discord.ButtonStyle.Link)

@@ -6,7 +6,9 @@ const Discord = require('discord.js');
  * @param {Discord.CommandInteraction} interaction 
  */
 module.exports.run = async (interaction, client) => {
-    client.user.setActivity(`Watching over ${client.guilds.cache.get(client.config.serverId).name}`, {
+    const guild = client.guilds.cache.get(client.config.serverId) ?? await client.guilds.fetch(client.config.serverId).catch(() => null);
+
+    client.user.setActivity(`Watching over ${guild?.name ?? 'the server'}`, {
         type: Discord.ActivityType.Watching
     });
 

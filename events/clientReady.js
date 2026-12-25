@@ -99,7 +99,10 @@ module.exports = {
         }
 
         console.log(`[BOT] Bot is online.`);
-        client.user.setActivity(`Watching over ${client.guilds.cache.get(client.config.serverId).name}`, {
+
+        // the guild may not be in cache yet on a cold start
+        const guild = client.guilds.cache.get(client.config.serverId) ?? await client.guilds.fetch(client.config.serverId).catch(() => null);
+        client.user.setActivity(`Watching over ${guild?.name ?? 'the server'}`, {
             type: Discord.ActivityType.Watching
         });
 
