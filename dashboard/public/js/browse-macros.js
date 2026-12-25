@@ -1,7 +1,18 @@
+// escape any user-supplied value before it goes into HTML
+function esc(value) {
+    return String(value ?? "").replace(/[&<>"']/g, ch => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    }[ch]));
+}
+
 async function download(button) {
-    const channelId = button.id;
+    const channelId = button.dataset.channel;
     try {
-        const res = await fetch(`/download/${channelId}/link`);
+        const res = await fetch(`/download/${encodeURIComponent(channelId)}/link`);
 
         if (!res.ok) {
             const errorText = await res.text();
@@ -32,7 +43,7 @@ function toggleInfo(element, userId) {
         const avatarImage = panel.querySelector(".macroUploaderAvatar");
 
         if (usernameText.innerText === "") {
-            fetch(`/api/users/${userId}`)
+            fetch(`/api/users/${encodeURIComponent(userId)}`)
                 .then(res => res.json())
                 .then(data => {
                     if (data.user) {
@@ -82,8 +93,8 @@ window.addEventListener('DOMContentLoaded', () => {
                 const macro = list[i];
 
                 htmlChunk += `
-                <div class="macro-card" data-type="${macro.type}" data-noclip="${macro.noclip}" style="position: relative;">
-                    <div class="info-trigger" onclick="toggleInfo(this, '${macro.userId}')" data-tooltip="Macro Details">
+                <div class="macro-card" data-type="${esc(macro.type)}" data-noclip="${esc(macro.noclip)}" style="position: relative;">
+                    <div class="info-trigger" data-user="${esc(macro.userId)}" data-tooltip="Macro Details">
                         <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="currentColor" viewBox="0 0 16 16">
                             <path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14m0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16"/>
                             <path d="m8.93 6.588-2.29.287-.082.38.45.083c.294.07.352.176.288.469l-.738 3.468c-.194.897.105 1.319.808 1.319.545 0 1.178-.252 1.465-.598l.088-.416c-.2.176-.492.246-.686.246-.275 0-.375-.193-.304-.533zM9 4.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0"/>
@@ -99,28 +110,28 @@ window.addEventListener('DOMContentLoaded', () => {
                                 <span class="macroUploaderName username"></span> 
                                 <img class="macroUploaderAvatar avatar" src="https://cdn.pixabay.com/photo/2015/10/05/22/37/blank-profile-picture-973460_1280.png" style="width: 32px; height: 32px; border-radius: 50%; object-fit: cover; display: block;">
                             </p>
-                            <p id="threadId"><strong>Thread: </strong><a style="color: #5865F2; font-weight: bold; text-decoration: none;" target="_blank" rel="noopener noreferrer" href="https://discord.com/channels/${serverId}/${macro.channelId}">View on Discord</a></p>
+                            <p id="threadId"><strong>Thread: </strong><a style="color: #5865F2; font-weight: bold; text-decoration: none;" target="_blank" rel="noopener noreferrer" href="https://discord.com/channels/${esc(serverId)}/${esc(macro.channelId)}">View on Discord</a></p>
 
-                            <button onclick="this.closest('.macro-info-panel').style.display='none'"">Close</button>
+                            <button type="button" class="panel-close">Close</button>
                         </div>
                     </div>
 
                     <div class="macro-header">
-                        <h2>${macro.name.replace(/_/g, ' ')}</h2>
-                        <span class="author">by ${macro.author}</span>
+                        <h2>${esc(macro.name).replace(/_/g, ' ')}</h2>
+                        <span class="author">by ${esc(macro.author)}</span>
                     </div>
 
                     <div class="macro-info">
-                        <p><strong>Noclip:</strong> ${macro.noclip}</p>
-                        <p><strong>ID:</strong> ${macro.levelId}</p>
-                        <p><strong>Type:</strong> ${macro.type}</p>
+                        <p><strong>Noclip:</strong> ${esc(macro.noclip)}</p>
+                        <p><strong>ID:</strong> ${esc(macro.levelId)}</p>
+                        <p><strong>Type:</strong> ${esc(macro.type)}</p>
                     </div>
 
                     <div class="macro-notes">
-                        ${macro.notes || ""}
+                        ${esc(macro.notes)}
                     </div>
 
-                    <button class="download-btn" id="${macro.channelId}" onclick="download(this)">Download</button>
+                    <button type="button" class="download-btn" data-channel="${esc(macro.channelId)}">Download</button>
                 </div>
                 `;
             }
@@ -172,6 +183,19 @@ window.addEventListener('DOMContentLoaded', () => {
     searchInput.addEventListener("input", filterAndRender);
     fileTypeFilter.addEventListener("change", filterAndRender);
     noclipFilter.addEventListener("change", filterAndRender);
+
+    // delegated handlers instead of inline onclick attributes,
+    // so user data never ends up inside executable code
+    document.getElementById("macro-grid").addEventListener('click', (e) => {
+        const trigger = e.target.closest('.info-trigger');
+        if (trigger) return toggleInfo(trigger, trigger.dataset.user);
+
+        const closeBtn = e.target.closest('.panel-close');
+        if (closeBtn) return closeBtn.closest('.macro-info-panel').style.display = 'none';
+
+        const downloadBtn = e.target.closest('.download-btn');
+        if (downloadBtn) return download(downloadBtn);
+    });
 
     loadMacros();
 });
