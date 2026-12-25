@@ -4,7 +4,6 @@ macros/
 backup/
 sessions/
 test/
-package-lock.json
 *.env
 *.sqlite
 *.bat
