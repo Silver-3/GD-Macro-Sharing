@@ -96,6 +96,11 @@ if (!fs.existsSync(macrosFolder)) {
   });
 }
 
+const allowedUploadExtensions = new Set(Object.values(config.fileTypes).flat().map(ext => "." + ext));
+allowedUploadExtensions.add(".json"); // "file.gdr.json" has extname ".json"
+
+const MAX_UPLOAD_SIZE = 150 * 1024 * 1024;
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     const uploadFolder = path.join(macrosFolder, "uploads");
@@ -108,13 +113,42 @@ const storage = multer.diskStorage({
     cb(null, uploadFolder);
   },
   filename: (req, file, cb) => {
-    cb(null, file.originalname);
+    // server-generated name, never reuse the client filename (collisions/overwrites)
+    cb(null, `${crypto.randomUUID()}${path.extname(file.originalname).toLowerCase()}`);
   },
 });
 
 const upload = multer({
-  storage
+  storage,
+  limits: {
+    fileSize: MAX_UPLOAD_SIZE
+  },
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+
+    if (!allowedUploadExtensions.has(ext)) {
+      const error = new Error("Unsupported file type");
+      error.code = "UNSUPPORTED_FILE_TYPE";
+      return cb(error);
+    }
+
+    cb(null, true);
+  }
 });
+
+const uploadLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+});
+
+function requireLogin(req, res, next) {
+  if (!req.session.userId) {
+    return res.status(401).send("You must be logged in to upload macros");
+  }
+  next();
+}
 
 const levelCache = new Map();
 const LEVEL_CACHE_TTL = 10 * 60 * 1000;
@@ -336,7 +370,23 @@ module.exports.run = (client) => {
     res.render('macro-uploaded');
   });
 
-  app.post("/upload-macro", upload.single("macroFile"), async (req, res) => {
+  app.post("/upload-macro", requireLogin, uploadLimiter, (req, res, next) => {
+    upload.single("macroFile")(req, res, (error) => {
+      if (error) {
+        if (error.code === "LIMIT_FILE_SIZE") {
+          return res.status(413).send(`File is too large (max ${MAX_UPLOAD_SIZE / (1024 * 1024)}MB)`);
+        }
+
+        if (error.code === "UNSUPPORTED_FILE_TYPE") {
+          return res.status(400).send("Unsupported file type");
+        }
+
+        return res.status(400).send("Upload failed");
+      }
+
+      next();
+    });
+  }, async (req, res) => {
     const userID = req.session.userId;
 
     let {
@@ -352,7 +402,13 @@ module.exports.run = (client) => {
       return res.status(400).send("Missing upload file");
     }
 
-    if (name == 'Not Found' && author == 'Unknown') {
+    if (!name || !id) {
+      return res.status(400).send("Missing macro details");
+    }
+
+    notes = notes || "";
+
+    if (name.toLowerCase() === 'not found' && author == 'Unknown') {
       console.log(`Macro name and author is unknown, fetching level data...`);
       const data = await fetchLevel(id);
 
