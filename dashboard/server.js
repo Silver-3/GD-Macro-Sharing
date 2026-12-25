@@ -432,18 +432,6 @@ module.exports.run = (client) => {
     res.json(config.fileTypes);
   });
 
-  app.get('/api/login-session', (req, res) => {
-    const {
-      userId
-    } = req.body;
-    if (!userId) return res.status(400).send("No user ID found");
-
-    req.session.userId = userId;
-    res.json({
-      sucess: true
-    });
-  });
-
   app.post('/api/auth/callback', async (req, res) => {
     const {
       code
