@@ -113,6 +113,12 @@ module.exports.run = async (interaction, client) => {
         }
     }
 
+    if (leaderboardData.length === 0) {
+        return interaction.reply({
+            content: 'No macros uploaded yet!'
+        });
+    }
+
     const image = await leaderboardImage(leaderboardData);
     const attachment = new Discord.AttachmentBuilder(image, {
         name: 'leaderboard.png'

@@ -18,7 +18,7 @@
   <% } %>
 
   <div class="container">
-    <form id="macroForm" class="form-wrapper" action="/upload-macro" method="POST" enctype="multipart/form-data">
+    <form id="macroForm" class="form-wrapper" action="/upload-macro" method="POST" enctype="multipart/form-data" data-file-types="<%= JSON.stringify(fileTypes) %>">
       <div id="step1">
         <h1>Macro details</h1>
         <div class="form-group">
@@ -67,7 +67,6 @@
     </form>
   </div>
 
-  <script id="fileTypesData" type="application/json"><%- JSON.stringify(fileTypes) %></script>
   <script src="/js/upload-macro.js"></script>
 </body>
 

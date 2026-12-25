@@ -20,7 +20,7 @@
   "description": "This bot is dedicated to assisting the GD Macro Sharing Discord Server",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node scripts/syntax-check.js",
     "start": "node index.js"
   },
   "author": ".silver_3",

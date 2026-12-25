@@ -1,4 +1,4 @@
-window.FILE_TYPES = JSON.parse(document.getElementById('fileTypesData').textContent);
+window.FILE_TYPES = JSON.parse(document.getElementById('macroForm').dataset.fileTypes);
 
 window.addEventListener('DOMContentLoaded', () => {
   const levelIdInput = document.getElementById("id");

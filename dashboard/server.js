@@ -73,7 +73,8 @@ app.set('views', path.join(__dirname, 'views'));
 
 app.use(session({
   store: new fileStore({
-    path: './sessions',
+    // absolute path so the session folder doesn't depend on the process CWD
+    path: path.join(__dirname, '..', 'sessions'),
     retries: 0,
     logFn: function() {}
   }),
@@ -470,7 +471,10 @@ module.exports.run = (client) => {
 
       const filePath = path.join(macroFolder, files[0]);
 
-      return res.download(filePath, () => {});
+      return res.download(filePath, (error) => {
+        if (error) console.error("[ERROR] Download failed:", error);
+        if (!res.headersSent) res.status(500).send("Download failed");
+      });
     }
   });
 
@@ -612,10 +616,21 @@ module.exports.run = (client) => {
         }
       });
 
-      req.session.userId = userResponse.data.id;
-      res.json({
-        success: true,
-        returnUrl: oauthReturn.returnUrl
+      // regenerate so the pre-login session id is never valid after login
+      req.session.regenerate((error) => {
+        if (error) {
+          console.error("[ERROR] Session regenerate error:", error);
+          return res.status(500).json({
+            success: false,
+            error: "Authentication failed"
+          });
+        }
+
+        req.session.userId = userResponse.data.id;
+        res.json({
+          success: true,
+          returnUrl: oauthReturn.returnUrl
+        });
       });
     } catch (error) {
       console.error("[ERROR] Discord Auth Error:", error.response?.data || error.message);
