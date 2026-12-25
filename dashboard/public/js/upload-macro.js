@@ -41,7 +41,7 @@ window.addEventListener('DOMContentLoaded', () => {
       }
 
     } else {
-      if (typeof fileInfoText !== 'undefined') fileInfoText.textContent = "No file chosen";
+      uploadButton.textContent = "No file chosen";
       fileTypeText.textContent = "";
       submitButton.disabled = true;
     }
@@ -65,7 +65,7 @@ window.addEventListener('DOMContentLoaded', () => {
         nameInput.value = data.name || "Not found";
         authorInput.value = data.author || "Unknown";
 
-        if (data.name && data.author && nameInput.value !== "Not Found" && authorInput !== "Unknown") {
+        if (data.name && data.author) {
           nextButton.disabled = false;
         } else {
           nextButton.disabled = true;
@@ -102,7 +102,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   const macroForm = document.getElementById("macroForm");
 
-  macroForm.addEventListener("sumbit", () => {
+  macroForm.addEventListener("submit", () => {
     submitButton.disabled = true;
   });
 });

@@ -1,5 +1,4 @@
 const express = require("express");
-const bodyParser = require("body-parser");
 const multer = require("multer");
 const axios = require('axios');
 const path = require("path");
@@ -254,11 +253,11 @@ module.exports.run = (client) => {
     next();
   });
 
-  app.use(bodyParser.urlencoded({
+  app.use(express.urlencoded({
     extended: true
   }));
 
-  app.use(bodyParser.json());
+  app.use(express.json());
   app.use(express.static(path.join(__dirname, "public")));
 
   // -- Website Routes --
