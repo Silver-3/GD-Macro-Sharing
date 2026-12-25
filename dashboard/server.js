@@ -314,7 +314,18 @@ module.exports.run = (client) => {
     const channelId = req.params.channelId;
     const option = req.params.option;
 
-    const macroFolder = path.join(__dirname, "..", "macros", channelId);
+    // channelId must be a Discord snowflake and option one of the known values,
+    // otherwise the path built below could escape the macros folder
+    if (!/^\d{17,20}$/.test(channelId) || !["link", "download"].includes(option)) {
+      return res.status(400).send("Invalid request");
+    }
+
+    const macrosRoot = path.resolve(__dirname, "..", "macros");
+    const macroFolder = path.resolve(macrosRoot, channelId);
+
+    if (!macroFolder.startsWith(macrosRoot + path.sep)) {
+      return res.status(400).send("Invalid request");
+    }
 
     if (option === "link") {
       if (fs.existsSync(macroFolder)) return res.send(`download/${channelId}/download`);
