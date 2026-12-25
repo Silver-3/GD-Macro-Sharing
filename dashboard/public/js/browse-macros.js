@@ -59,7 +59,7 @@ function toggleInfo(element, userId) {
 
 window.addEventListener('DOMContentLoaded', () => {
     let allMacros = [];
-    let serverId = window.SERVER_ID;
+    let serverId = document.getElementById("macro-grid").dataset.serverId;
     let renderLoopId = 0;
 
     async function loadMacros() {

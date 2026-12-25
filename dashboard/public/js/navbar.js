@@ -16,7 +16,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     if (logoutBtn) {
         logoutBtn.addEventListener('click', () => {
-            fetch('/api/logout')
+            fetch('/api/logout', { method: 'POST' })
                 .then(res => res.json())
                 .then(data => { if (data.success) window.location.reload(); })
                 .catch(err => console.error("Logout failed", err));

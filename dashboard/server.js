@@ -4,6 +4,9 @@ const multer = require("multer");
 const axios = require('axios');
 const path = require("path");
 const fs = require("fs");
+const crypto = require("crypto");
+const helmet = require("helmet");
+const { rateLimit } = require("express-rate-limit");
 const session = require('express-session');
 const fileStore = require('session-file-store')(session);
 
@@ -13,6 +16,29 @@ const config = require('../config.js');
 const app = express();
 const port = config.urls.port;
 
+// behind a cloudflare tunnel: one trusted proxy hop sets X-Forwarded-For
+app.set('trust proxy', 1);
+
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"], // views use inline style attributes
+      imgSrc: ["'self'", "data:", "https://cdn.discordapp.com", "https://cdn.pixabay.com"],
+      connectSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+      frameAncestors: ["'none'"],
+    },
+  },
+  strictTransportSecurity: {
+    maxAge: 31536000,
+    includeSubDomains: true,
+  },
+}));
+
 app.use((req, res, next) => {
   const target = config.urls.base;
 
@@ -20,7 +46,27 @@ app.use((req, res, next) => {
     return res.redirect(301, `https://${target}${req.url}`);
   }
 
+  // cloudflare tunnel tells us the original protocol via x-forwarded-proto
+  if (req.headers['x-forwarded-proto'] === 'http') {
+    return res.redirect(301, `https://${target}${req.originalUrl}`);
+  }
+
   next();
+});
+
+const globalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+});
+app.use(globalLimiter);
+
+const levelLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
 });
 
 app.set('view engine', 'ejs');
@@ -33,11 +79,12 @@ app.use(session({
     logFn: function() {}
   }),
   secret: config.sessionSecret,
-  resave: true,
+  resave: false,
   saveUninitialized: false,
   cookie: {
-    secure: false,
+    secure: true,
     httpOnly: true,
+    sameSite: 'lax',
     maxAge: 1000 * 60 * 60 * 24 * 7
   }
 }));
@@ -69,71 +116,95 @@ const upload = multer({
   storage
 });
 
+const levelCache = new Map();
+const LEVEL_CACHE_TTL = 10 * 60 * 1000;
+const LEVEL_CACHE_MAX = 500;
+
 async function fetchLevel(levelId) {
+  const cached = levelCache.get(levelId);
+  if (cached && Date.now() - cached.time < LEVEL_CACHE_TTL) return cached.data;
+
+  let result;
+
   try {
     const response = await axios.get(
       `https://history.geometrydash.eu/api/v1/level/${encodeURIComponent(levelId)}/`,
       { timeout: 8000 }
     );
 
-    if (response.status === 200 && response.data?.sucess !== false) {
-      const data = response.data.records.at(-1);
-      return {
-        found: true,
-        name: response.data.cache_level_name || data.level_name,
-        author: response.data.cache_username || data.username,
-      };
-    }
-  } catch {}
+    if (response.status === 200 && response.data?.success !== false) {
+      const data = response.data.records?.at(-1);
+      const name = response.data.cache_level_name || data?.level_name;
 
-  try {
-    const params = new URLSearchParams({
-      gameVersion: '22',
-      binaryVersion: '42',
-      gdw: '0',
-      str: levelId,
-      type: '0',
-      secret: 'Wmfd2893gb7',
-    });
-
-    const response = await axios.post(
-      'https://www.boomlings.com/database/getGJLevels21.php',
-      params.toString(),
-      {
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'User-Agent': '',
-          'Accept-Encoding': '',
-          'Accept': '',
-        },
-        timeout: 8000,
-        decompress: false,
+      if (name) {
+        result = {
+          found: true,
+          name,
+          author: response.data.cache_username || data?.username,
+        };
       }
-    );
-
-    if (!response.data || response.data === '-1') return { found: false };
-
-    const [levelsRaw, creatorsRaw] = response.data.split('#');
-
-    const levelData = {};
-    const parts = levelsRaw.split(':');
-    for (let i = 0; i < parts.length - 1; i += 2) {
-      levelData[parts[i]] = parts[i + 1];
     }
-
-    const creatorMap = {};
-    creatorsRaw?.split('|').forEach(entry => {
-      const [playerID, username] = entry.split(':');
-      creatorMap[playerID] = username;
-    });
-
-    const name = levelData['2'];
-    const author = creatorMap[levelData['6']] ?? 'Unknown';
-
-    if (name) return { found: true, name, author };
   } catch {}
 
-  return { found: false };
+  if (!result) {
+    try {
+      const params = new URLSearchParams({
+        gameVersion: '22',
+        binaryVersion: '42',
+        gdw: '0',
+        str: levelId,
+        type: '0',
+        secret: 'Wmfd2893gb7',
+      });
+
+      const response = await axios.post(
+        'https://www.boomlings.com/database/getGJLevels21.php',
+        params.toString(),
+        {
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'User-Agent': '',
+            'Accept-Encoding': '',
+            'Accept': '',
+          },
+          timeout: 8000,
+          decompress: false,
+        }
+      );
+
+      if (response.data && response.data !== '-1') {
+        const [levelsRaw, creatorsRaw] = response.data.split('#');
+
+        const levelData = {};
+        const parts = levelsRaw.split(':');
+        for (let i = 0; i < parts.length - 1; i += 2) {
+          levelData[parts[i]] = parts[i + 1];
+        }
+
+        const creatorMap = {};
+        creatorsRaw?.split('|').forEach(entry => {
+          const [playerID, username] = entry.split(':');
+          creatorMap[playerID] = username;
+        });
+
+        const name = levelData['2'];
+        const author = creatorMap[levelData['6']] ?? 'Unknown';
+
+        if (name) result = { found: true, name, author };
+      }
+    } catch {}
+  }
+
+  if (!result) result = { found: false };
+
+  if (result.found) {
+    if (levelCache.size >= LEVEL_CACHE_MAX) {
+      levelCache.delete(levelCache.keys().next().value);
+    }
+    levelCache.set(levelId, { time: Date.now(), data: result });
+  }
+
+  return result;
 }
 
 async function tallyMacros() {
@@ -236,8 +307,15 @@ module.exports.run = (client) => {
   });
 
   app.get('/sign-in', (req, res) => {
-    const returnUrl = encodeURIComponent(req.query.returnUrl || '/');
-    res.redirect(`${config.urls.oauth2}&state=${returnUrl}`);
+    // only allow returning to relative paths on this site, never full URLs
+    const requested = req.query.returnUrl || '/';
+    const returnUrl = (requested === '/' || /^\/[^\/\\]/.test(requested)) ? requested : '/';
+
+    // random state nonce, verified on the oauth callback to prevent login CSRF
+    const state = crypto.randomBytes(16).toString('hex');
+    req.session.oauthReturn = { state, returnUrl };
+
+    res.redirect(`${config.urls.oauth2}&state=${state}`);
   });
 
   app.get('/browse-macros', (req, res) => {
@@ -375,7 +453,7 @@ module.exports.run = (client) => {
     }
   });
 
-  app.get('/api/logout', (req, res) => {
+  app.post('/api/logout', (req, res) => {
     req.session.destroy((error) => {
       if (error) {
         console.log(`[ERROR] Logout error: `, error);
@@ -390,10 +468,21 @@ module.exports.run = (client) => {
   app.get('/api/users/:userID', async (req, res) => {
     const userId = req.params.userID;
 
+    if (!/^\d{17,20}$/.test(userId)) {
+      return res.json({
+        user: null
+      });
+    }
+
     try {
       const user = await client.users.fetch(userId);
       res.json({
-        user
+        user: {
+          id: user.id,
+          username: user.username,
+          globalName: user.globalName,
+          displayAvatarURL: user.displayAvatarURL()
+        }
       });
     } catch (error) {
       res.json({
@@ -445,8 +534,20 @@ module.exports.run = (client) => {
 
   app.post('/api/auth/callback', async (req, res) => {
     const {
-      code
+      code,
+      state
     } = req.body;
+
+    const oauthReturn = req.session.oauthReturn;
+
+    if (!oauthReturn || !state || state !== oauthReturn.state) {
+      return res.status(400).json({
+        success: false,
+        error: "Invalid or expired login state"
+      });
+    }
+
+    delete req.session.oauthReturn;
 
     try {
       const tokenResponse = await axios.post('https://discord.com/api/oauth2/token', new URLSearchParams({
@@ -471,7 +572,8 @@ module.exports.run = (client) => {
 
       req.session.userId = userResponse.data.id;
       res.json({
-        success: true
+        success: true,
+        returnUrl: oauthReturn.returnUrl
       });
     } catch (error) {
       console.error("[ERROR] Discord Auth Error:", error.response?.data || error.message);
@@ -480,6 +582,22 @@ module.exports.run = (client) => {
         error: "Authentication failed"
       });
     }
+  });
+
+  app.use((req, res) => {
+    res.status(404).send("Not found");
+  });
+
+  // global error handler: generic message to the client, details server-side only
+  app.use((error, req, res, next) => {
+    console.error("[ERROR] Unhandled request error:", error);
+
+    if (res.headersSent) return;
+
+    res.status(error.status || 500).json({
+      success: false,
+      error: "Internal server error"
+    });
   });
 
   app.listen(port, () => {

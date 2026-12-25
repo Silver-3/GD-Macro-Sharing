@@ -1,6 +1,6 @@
 const params = new URLSearchParams(window.location.search);
 const code = params.get('code');
-const returnUrl = params.get('state') || '/';
+const state = params.get('state');
 
 if (!code) {
     window.location.href = '/sign-in';
@@ -11,12 +11,14 @@ if (!code) {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                code
+                code,
+                state
             })
         })
         .then(res => res.json())
         .then(data => {
-            if (data.success) window.location.href = decodeURIComponent(returnUrl);
+            // the server validates the state and returns an allowlisted return path
+            if (data.success) window.location.href = data.returnUrl || '/';
             else console.log("[ERROR] Login failed:", data.error);
         })
         .catch(err => console.log("[ERROR] Auth Error:", err));
