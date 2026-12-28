@@ -139,7 +139,7 @@ const upload = multer({
 
 // strips path components, control chars and leading dots from the client-supplied
 // filename; the file on disk keeps its UUID name, but this is what gets used as
-// the Discord attachment name and for the >10mb rename
+// the Discord attachment name and for the >20mb rename
 function sanitizeFileName(name) {
   let base = path
     .basename(String(name ?? "").replace(/\\/g, "/"))

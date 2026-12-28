@@ -68,7 +68,9 @@ module.exports = {
             // one, otherwise fall back to the uuid name on disk
             const attachmentName = path.basename(macro.originalFileName || '') || path.basename(macro.filePath);
 
-            if (macro.size > 10) {
+            // discord's free attachment limit is 20mb, so anything up to that is
+            // attached directly; larger files are served from the website instead
+            if (macro.size > 20) {
                 const folder = path.join(__dirname, "../macros", thread.id);
                 if (!fs.existsSync(folder)) fs.mkdirSync(folder, { recursive: true });
 
@@ -79,7 +81,7 @@ module.exports = {
                 const downloadedMacro = `${client.config.urls.full}download/${thread.id}/download`;
 
                 const Button = new Discord.ButtonBuilder()
-                    .setLabel('Download Macro (above 10mb)')
+                    .setLabel('Download Macro (above 20mb)')
                     .setStyle(Discord.ButtonStyle.Link)
                     .setURL(downloadedMacro)
 

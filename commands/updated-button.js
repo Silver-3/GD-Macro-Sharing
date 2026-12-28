@@ -14,7 +14,7 @@ module.exports.run = async (interaction, client) => {
 
     if (interaction.channel.isThread() && message?.components?.[0]) {
         const button = new Discord.ButtonBuilder()
-            .setLabel("Download Macro (above 10mb)")
+            .setLabel("Download Macro (above 20mb)")
             .setStyle(Discord.ButtonStyle.Link)
             .setURL(`${client.config.urls.full}download/${interaction.channel.id}/download`)
 
