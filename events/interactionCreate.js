@@ -25,17 +25,6 @@ module.exports = {
      * @param {Discord.Interaction} interaction
      */
     run: async (interaction, client) => {
-        if (interaction.isAutocomplete()) {
-            const command = client.commands.get(interaction.commandName);
-            if (!command) return;
-
-            try {
-                await command.autocomplete(interaction, client);
-            } catch (error) {
-                console.log(error);
-            }
-        }
-
         if (interaction.isButton()) return handleSafely(require('../handlers/button.js'), interaction, client);
         if (interaction.isModalSubmit()) return handleSafely(require('../handlers/modal.js'), interaction, client);
         if (!interaction.isCommand()) return;

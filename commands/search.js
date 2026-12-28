@@ -123,5 +123,3 @@ module.exports.data = new SlashCommand()
             name: 'No',
             value: 'no'
         }))
-
-module.exports.data.devOnly = false;

@@ -56,7 +56,8 @@
         </div>
         <div class="form-group">
           <label>Upload Macro</label>
-          <input type="file" id="macroFile" name="macroFile" accept=".gdr,.gdr.json,.xd,.re,.re2,.mhr" required style="display: none;">
+          <!-- accept is set from config.fileTypes by upload-macro.js -->
+          <input type="file" id="macroFile" name="macroFile" required style="display: none;">
           <button type="button" id="uploadButton" class="custom-file-button">No file chosen</button>
           <div class="fileType" id="fileType"></div>
         </div>

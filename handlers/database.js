@@ -53,12 +53,8 @@ class Database {
     all() {
         if (!this.db) throw new Error("Database not connected!");
 
-        const stmt = this.db.prepare(`SELECT * FROM macros ORDER BY id DESC`);
-        const rows = stmt.all();
-
-        return rows.map(row => ({
-            ...row
-        }));
+        // better-sqlite3 already returns fresh row objects on each query
+        return this.db.prepare(`SELECT * FROM macros ORDER BY id DESC`).all();
     }
 
     tally() {
@@ -68,7 +64,8 @@ class Database {
         const counts = new Map();
 
         for (const row of rows) {
-            const uid = row.userId || row.userID;
+            // the macros table only has a userId column
+            const uid = row.userId;
             if (!uid) continue;
 
             counts.set(uid, (counts.get(uid) || 0) + 1);

@@ -141,5 +141,3 @@ module.exports.run = async (interaction, client) => {
 module.exports.data = new SlashCommand()
     .setName('leaderboard')
     .setDescription('See who has uploaded the most macros')
-
-module.exports.data.devOnly = false;

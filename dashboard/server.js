@@ -62,13 +62,6 @@ const globalLimiter = rateLimit({
 });
 app.use(globalLimiter);
 
-const levelLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 30,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-});
-
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 

@@ -30,7 +30,7 @@ window.addEventListener('DOMContentLoaded', () => {
         fileType = 'gdr.json';
       }
 
-      if (expectedFileTypes.length > 0 && !expectedFileTypes.includes(fileType)) {
+      if (!expectedFileTypes.includes(fileType)) {
         fileTypeText.style.whiteSpace = "pre-line";
 		fileTypeText.textContent = `Invalid file type: .${fileType}\nPing me (Silver) on discord to request a new format`;
         fileTypeText.style.color = "red";

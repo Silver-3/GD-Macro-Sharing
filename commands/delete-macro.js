@@ -20,7 +20,7 @@ module.exports.run = async (interaction, client) => {
     }
 
     const isDev = interaction.user.id === client.config.devId;
-    const uploadedBy = db.get(channel.id)?.userId;
+    const uploadedBy = macro.userId;
     const isUploader = uploadedBy && uploadedBy === interaction.user.id;
     
     if (!isDev && !isUploader) return interaction.reply({

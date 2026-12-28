@@ -92,45 +92,34 @@ module.exports = {
                     content: `<@${user.id}>`,
                     components: [ActionRow]
                 });
-
-                db.push({
-                    name: macro.name,
-                    author: macro.author,
-                    levelId: macro.id,
-                    noclip: macro.noclip,
-                    notes: macro.notes,
-                    type: macro.type.slice(1),
-                    channelId: thread.id,
-                    userId: user.id
-                });
             } else {
-                if (fs.existsSync(macro.filePath)) {
-                    // attach with the original file name instead of the uuid the
-                    // file was stored under on disk
-                    const attachment = new Discord.AttachmentBuilder(macro.filePath, {
-                        name: attachmentName
-                    });
+                // attach with the original file name instead of the uuid the
+                // file was stored under on disk
+                const attachment = new Discord.AttachmentBuilder(macro.filePath, {
+                    name: attachmentName
+                });
 
-                    await thread.send({ content: `<@${user.id}>`, files: [attachment] });
-                    
-                    db.push({
-                        name: macro.name,
-                        author: macro.author,
-                        levelId: macro.id,
-                        noclip: macro.noclip,
-                        notes: macro.notes,
-                        type: macro.type.slice(1),
-                        channelId: thread.id,
-                        userId: user.id
-                    });
+                await thread.send({ content: `<@${user.id}>`, files: [attachment] });
 
-                    try {
-                        fs.unlinkSync(macro.filePath);
-                    } catch (err) {
-                        console.log("Error deleting file:", err);
-                    }
+                try {
+                    fs.unlinkSync(macro.filePath);
+                } catch (err) {
+                    console.log("Error deleting file:", err);
                 }
             }
+
+            // both branches post the thread message before reaching this point,
+            // so a macro is only recorded once it's actually on discord
+            db.push({
+                name: macro.name,
+                author: macro.author,
+                levelId: macro.id,
+                noclip: macro.noclip,
+                notes: macro.notes,
+                type: macro.type.slice(1),
+                channelId: thread.id,
+                userId: user.id
+            });
 
             return true;
         } catch (error) {
