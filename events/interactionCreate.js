@@ -1,5 +1,22 @@
 const Discord = require('discord.js');
 
+// run a button/modal handler and reply with a generic error if it throws, so a
+// failure never becomes an unhandled rejection or leaves the interaction silent
+async function handleSafely(handler, interaction, client) {
+    try {
+        await handler(interaction, client);
+    } catch (error) {
+        console.log(error);
+
+        if (!interaction.deferred && !interaction.replied) {
+            await interaction.reply({
+                content: '❌ Something went wrong',
+                flags: Discord.MessageFlags.Ephemeral
+            }).catch(() => {});
+        }
+    }
+}
+
 module.exports = {
     name: 'interactionCreate',
     once: false,
@@ -19,8 +36,8 @@ module.exports = {
             }
         }
 
-        if (interaction.isButton()) return require('../handlers/button.js')(interaction, client);
-        if (interaction.isModalSubmit()) return require('../handlers/modal.js')(interaction, client);
+        if (interaction.isButton()) return handleSafely(require('../handlers/button.js'), interaction, client);
+        if (interaction.isModalSubmit()) return handleSafely(require('../handlers/modal.js'), interaction, client);
         if (!interaction.isCommand()) return;
 
         const commandName = interaction.commandName;

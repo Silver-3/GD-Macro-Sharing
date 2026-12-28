@@ -67,7 +67,8 @@ module.exports = async (interaction, client) => {
 
         const channel = await interaction.guild.channels.create({
             name: `ticket-${interaction.user.id}`,
-            parent: interaction.channel.parent.id,
+            // the setup channel may not sit under a category; fall back to the guild root
+            parent: interaction.channel.parent?.id,
             type: Discord.ChannelType.TEXT,
             permissionOverwrites: [{
                     id: interaction.guild.id,
