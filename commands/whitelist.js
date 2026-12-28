@@ -8,8 +8,27 @@ const Discord = require('discord.js');
 module.exports.run = async (interaction, client) => {
     const member = interaction.options.getMember("user");
 
-    member.roles.add(client.config.roles.img);
-    interaction.reply({ content: `<@${member.id}> has been whitelisted`});
+    // getMember returns null if the user isn't (or is no longer) in this guild
+    if (!member) {
+        return interaction.reply({
+            content: '❌ That user is not a member of this server.',
+            flags: Discord.MessageFlags.Ephemeral
+        });
+    }
+
+    try {
+        await member.roles.add(client.config.roles.img);
+        await interaction.reply({ content: `<@${member.id}> has been whitelisted` });
+    } catch (error) {
+        console.log(`[ERROR] Failed to whitelist user: ${error}`);
+
+        if (!interaction.replied) {
+            await interaction.reply({
+                content: '❌ Failed to whitelist that user.',
+                flags: Discord.MessageFlags.Ephemeral
+            }).catch(() => {});
+        }
+    }
 }
 
 module.exports.data = new SlashCommand()
