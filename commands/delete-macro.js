@@ -43,6 +43,11 @@ module.exports.run = async (interaction, client) => {
         .setColor('Blurple')
         .setDescription('Macro has been deleted and the channel removed');
 
+    const deleteErrorEmbed = new Discord.EmbedBuilder()
+        .setTitle('Deletion failed')
+        .setColor('Blurple')
+        .setDescription('Could not delete the macro channel, so the macro was not removed. Please try again or contact an admin.');
+
     const cancelledEmbed = new Discord.EmbedBuilder()
         .setTitle('Deletion cancelled')
         .setColor('Blurple')
@@ -75,16 +80,31 @@ module.exports.run = async (interaction, client) => {
 
     collector.on('collect', async (i) => {
         if (i.customId === 'deleteMacroYes') {
-            await db.delete(channel.id);
+            // remove the thread first and only delist it from the db once removal succeeded
+            // (or the thread was already gone), so discord and the db can't disagree about
+            // whether the macro still exists
+            let channelRemoved = true;
 
-            const folderPath = path.join(__dirname, "..", "macros", channel.id);
-            if (fs.existsSync(folderPath)) fs.rmSync(folderPath, { recursive: true, force: true });
+            try {
+                await channel.delete();
+            } catch (error) {
+                // 10003 = unknown channel: it was already deleted, which is fine
+                if (error?.code !== 10003) {
+                    channelRemoved = false;
+                    console.log(`[ERROR] Failed to delete macro channel: ${error}`);
+                }
+            }
 
-            channel.delete().catch(() => {});
+            if (channelRemoved) {
+                await db.delete(channel.id);
+
+                const folderPath = path.join(__dirname, "..", "macros", channel.id);
+                if (fs.existsSync(folderPath)) fs.rmSync(folderPath, { recursive: true, force: true });
+            }
 
             if (channel.id !== interaction.channel.id) {
                 await message.edit({
-                    embeds: [confirmationEmbed],
+                    embeds: [channelRemoved ? confirmationEmbed : deleteErrorEmbed],
                     components: []
                 });
             }
