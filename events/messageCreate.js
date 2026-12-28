@@ -65,6 +65,7 @@ function debugMessage(message, source, client) {
 }
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const FETCH_TIMEOUT_MS = 15 * 1000;
 
 /**
  * @param {string} url
@@ -73,7 +74,13 @@ const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
  */
 function fetchImageBuffer(url, debug) {
     return new Promise((resolve, reject) => {
-        https.get(url, (res) => {
+        const req = https.get(url, (res) => {
+            // a non-2xx response (e.g. a 404 HTML page) would just be OCR'd for nothing
+            if (res.statusCode < 200 || res.statusCode >= 300) {
+                res.destroy();
+                return reject(new Error(`Unexpected status ${res.statusCode} for ${url}`));
+            }
+
             const chunks = [];
             let size = 0;
 
@@ -94,7 +101,13 @@ function fetchImageBuffer(url, debug) {
                 resolve(buffer);
             });
             res.on('error', reject);
-        }).on('error', reject);
+        });
+
+        // a slow or hanging server shouldn't hold the scan open forever
+        req.setTimeout(FETCH_TIMEOUT_MS, () => {
+            req.destroy(new Error(`Download timed out after ${FETCH_TIMEOUT_MS}ms: ${url}`));
+        });
+        req.on('error', reject);
     });
 }
 
