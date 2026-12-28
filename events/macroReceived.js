@@ -14,8 +14,9 @@ module.exports = {
     run: async (macro, client) => {
         const key = `${macro.userID}-${macro.id}`;
 
-        if (macros.has(key)) return;
-        if (!fs.existsSync(macro.filePath)) return;
+        // return true when the macro is (or already is) posted, false when it failed
+        if (macros.has(key)) return true;
+        if (!fs.existsSync(macro.filePath)) return false;
         macros.add(key);
 
         try {
@@ -32,7 +33,7 @@ module.exports = {
                 try {
                     fs.unlinkSync(macro.filePath);
                 } catch {}
-                return;
+                return false;
             }
 
             const user = await client.users.fetch(macro.userID);
@@ -53,7 +54,8 @@ module.exports = {
                 })
 
             const thread = await channel.threads.create({
-                name: title,
+                // discord caps thread names at 100 characters
+                name: title.slice(0, 100),
                 message: {
                     embeds: [embed]
                 }
@@ -124,6 +126,8 @@ module.exports = {
                     }
                 }
             }
+
+            return true;
         } catch (error) {
             console.log(error);
 
@@ -133,6 +137,8 @@ module.exports = {
                     if (fs.existsSync(macro.filePath)) fs.unlinkSync(macro.filePath);
                 } catch {}
             }
+
+            return false;
         } finally {
             setTimeout(() => {
                 macros.delete(key);

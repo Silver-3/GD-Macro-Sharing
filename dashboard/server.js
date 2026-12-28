@@ -11,6 +11,7 @@ const fileStore = require('session-file-store')(session);
 
 const db = require('../handlers/database.js');
 const config = require('../config.js');
+const macroReceived = require('../events/macroReceived.js');
 
 const app = express();
 const port = config.urls.port;
@@ -438,14 +439,19 @@ module.exports.run = (client) => {
       author,
       originalFileName: sanitizeFileName(file.originalname),
       filePath: file.path,
-      size: (file.size / (1024 * 1024)).toFixed(2),
+      size: Number((file.size / (1024 * 1024)).toFixed(2)),
       type: fileType,
       noclip: noclip == "true" ? "yes" : "no",
       notes
     };
 
-    client.emit("macroReceived", fileInfo);
-    res.redirect('/macro-uploaded');
+    // await processing so the user only sees success if the macro was actually posted
+    const processed = await macroReceived.run(fileInfo, client);
+    if (processed) {
+      res.redirect('/macro-uploaded');
+    } else {
+      res.status(500).send("Failed to process the macro. Please try again.");
+    }
   });
 
   app.get("/download/:channelId/:option", async (req, res) => {
