@@ -6,8 +6,11 @@ const Discord = require('discord.js');
  * @param {Discord.CommandInteraction} interaction 
  */
 module.exports.run = async (interaction, client) => {
+    // Discord returns `after` results newest-first, so a thread's two oldest
+    // messages come back as [downloadMessage, starterEmbed]. The download button
+    // is the 2nd message (index 0 here), not the last one (the starter embed).
     const messages = await interaction.channel.messages.fetch({ limit: 2, after: interaction.channel.id });
-    const message = messages.at(-1);
+    const message = messages.at(0);
 
     if (interaction.channel.isThread() && message?.components?.[0]) {
         const button = new Discord.ButtonBuilder()
