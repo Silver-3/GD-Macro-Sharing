@@ -7,22 +7,31 @@ module.exports = {
      * @param {Discord.Client} client 
      * @param {Discord.GuildMember} member
      */
-    run: async (member, client) => {        
-        const welcomeChannel = member.guild.channels.cache.get(client.config.channels.welcome);
-
+    run: async (member, client) => {
         const embed = new Discord.EmbedBuilder()
             .setTitle('Member Joined')
             .setDescription(`Everyone welcome our new member, <@${member.id}> to ${member.guild.name}`)
             .setColor('Green')
 
-        try {
-            welcomeChannel.send({
-                embeds: [embed]
-            });
+        // the channel may not be in cache on a cold start, so fall back to fetching it
+        const welcomeChannel = member.guild.channels.cache.get(client.config.channels.welcome)
+            ?? await member.guild.channels.fetch(client.config.channels.welcome).catch(() => null);
 
-            member.roles.add(client.config.roles.member);
+        // assigning the role must not depend on the welcome message succeeding
+        try {
+            await member.roles.add(client.config.roles.member);
         } catch (error) {
-            console.log('Failed to send join message/add role: ' + error)
+            console.log('Failed to add member role: ' + error);
+        }
+
+        if (welcomeChannel) {
+            try {
+                await welcomeChannel.send({
+                    embeds: [embed]
+                });
+            } catch (error) {
+                console.log('Failed to send join message: ' + error);
+            }
         }
     }
 }

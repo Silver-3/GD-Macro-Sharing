@@ -31,7 +31,8 @@ module.exports = {
                 limit: 100
             });
             const botMessages = messages.filter(msg => msg.author.id === client.user.id);
-            botMessages.forEach(msg => msg.delete());
+            // await so a failed delete can't surface as an unhandled rejection
+            await Promise.allSettled(botMessages.map(msg => msg.delete()));
 
             logMsg = await dmChannel.send("```Bot Uptime: 0s\n\nBot Logs:```");
             let startTime = Date.now();
