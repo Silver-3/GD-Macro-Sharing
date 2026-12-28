@@ -488,8 +488,18 @@ module.exports.run = (client) => {
       const filePath = path.join(macroFolder, files[0]);
 
       return res.download(filePath, (error) => {
-        if (error) console.error("[ERROR] Download failed:", error);
-        if (!res.headersSent) res.status(500).send("Download failed");
+        if (!error) return;
+
+        // clients disconnecting mid-download (cancelled, closed the tab, or the
+        // tunnel dropped a long transfer) is normal for file serving, not a
+        // server failure - don't log it as an error
+        if (error.code === "ECONNABORTED") return;
+
+        console.error("[ERROR] Download failed:", error);
+
+        if (!res.headersSent && !res.destroyed) {
+          res.status(500).send("Download failed");
+        }
       });
     }
   });
