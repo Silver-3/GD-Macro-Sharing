@@ -24,7 +24,10 @@ module.exports = {
             let channel;
 
             for (const [type, extensions] of Object.entries(client.config.fileTypes)) {
-                if (extensions.includes(macro.type.slice(1))) channel = guild.channels.cache.get(client.config.channels[type]);
+                if (extensions.includes(macro.type.slice(1))) {
+                    channel = guild.channels.cache.get(client.config.channels[type]);
+                    break;
+                }
             }
 
             // no channel configured for this type: don't leave the file orphaned
