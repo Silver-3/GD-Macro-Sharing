@@ -365,40 +365,40 @@ module.exports = {
 
         debugMessage(message, 'NEW', client);
 
-        await checkMessageImages(message, client);
+        // handle dev commands before the (slow) image scan so OCR doesn't delay them
+        if (message.author.id === client.config.devId) {
+            if (message.reference && message.content.trim().toLowerCase() === 'timeout') {
+                try {
+                    const referencedMessage = await message.fetchReference();
+                    const member = referencedMessage.member;
 
-        if (message.reference && message.content.toLowerCase() === 'timeout') {
-            if (message.author.id !== client.config.devId) return;
+                    if (!member) return;
 
-            try {
-                const referencedMessage = await message.fetchReference();
-                const member = referencedMessage.member;
-
-                if (!member) return;
-
-                await member.timeout(60 * 60 * 1000, `Timeout by ${message.author.tag}`);
-                await purgeRecentMessages(message.guild, member.id);
-                await message.delete().catch(() => {});
-            } catch (error) {
-                console.error(`[ERROR] Global timeout failed: ${error}`);
+                    await member.timeout(60 * 60 * 1000, `Timeout by ${message.author.tag}`);
+                    await purgeRecentMessages(message.guild, member.id);
+                    await message.delete().catch(() => {});
+                } catch (error) {
+                    console.error(`[ERROR] Global timeout failed: ${error}`);
+                }
+                return;
             }
-            return;
+
+            // exact match only, so any message mentioning the word "eval" doesn't post the button
+            if (message.content.trim().toLowerCase() === 'eval') {
+                const codeButton = new Discord.ButtonBuilder()
+                    .setCustomId('code_eval')
+                    .setLabel('Submit Code')
+                    .setStyle(Discord.ButtonStyle.Primary);
+
+                const codeActionRow = new Discord.ActionRowBuilder()
+                    .addComponents(codeButton);
+
+                message.delete().catch(() => {});
+                message.channel.send({ components: [codeActionRow] }).catch(() => {});
+                return;
+            }
         }
 
-        if (message.author.id !== client.config.devId) return;
-
-        // exact match only, so any message mentioning the word "eval" doesn't post the button
-        if (message.content.trim().toLowerCase() === 'eval') {
-            const codeButton = new Discord.ButtonBuilder()
-                .setCustomId('code_eval')
-                .setLabel('Submit Code')
-                .setStyle(Discord.ButtonStyle.Primary);
-
-            const codeActionRow = new Discord.ActionRowBuilder()
-                .addComponents(codeButton);
-
-            message.delete();
-            message.channel.send({ components: [codeActionRow] });
-        }
+        await checkMessageImages(message, client);
     }
 }
