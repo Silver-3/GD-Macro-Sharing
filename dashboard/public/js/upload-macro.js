@@ -55,26 +55,39 @@ window.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  let searchDebounce;
+
   function searchLevel() {
     const levelId = levelIdInput.value.trim();
-    if (!/^\d+$/.test(levelId)) return;
 
-    fetch(`/api/level/${levelId}`)
-      .then(res => res.json())
-      .then(data => {
-        nameInput.value = data.name || "Not found";
-        authorInput.value = data.author || "Unknown";
+    clearTimeout(searchDebounce);
 
-        if (data.name && data.author) {
-          nextButton.disabled = false;
-        } else {
+    if (!/^\d+$/.test(levelId)) {
+      // not a valid level id yet: clear any stale result so Next isn't left enabled
+      nameInput.value = "";
+      authorInput.value = "";
+      nextButton.disabled = true;
+      return;
+    }
+
+    // debounce keystrokes so we don't query the API on every character
+    searchDebounce = setTimeout(() => {
+      fetch(`/api/level/${levelId}`)
+        .then(res => res.json())
+        .then(data => {
+          // drop the response if the user has since changed the id
+          if (levelIdInput.value.trim() !== levelId) return;
+
+          nameInput.value = data.name || "Not found";
+          authorInput.value = data.author || "Unknown";
+          nextButton.disabled = !(data.name && data.author);
+        })
+        .catch(error => {
+          if (levelIdInput.value.trim() !== levelId) return;
+          console.log(error);
           nextButton.disabled = true;
-        }
-      })
-      .catch(error => {
-        console.log(error);
-        nextButton.disabled = true;
-      });
+        });
+    }, 400);
   }
 
   levelIdInput.addEventListener("input", searchLevel);
