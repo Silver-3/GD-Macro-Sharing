@@ -12,6 +12,7 @@ module.exports = {
 
     // -- Channel IDs --
     channels: {
+        aml: "1588317256444551349",
         ast: "1533467990199111680",
         brrr: "1563303842697838683",
         cml: "1502442560638025768",
@@ -53,6 +54,7 @@ module.exports = {
 
     // -- Expected File Types --
     fileTypes: {
+        aml: ["aml"],
         ast: ["ast"],
         brrr: ["brrr"],
         cml: ["cml"],
